@@ -15,6 +15,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.whitestore.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -100,9 +102,14 @@ fun ProfileScreen(
     val selfUpdateState by viewModel.selfUpdateState.collectAsState()
     val lastCheckTime by AppPreferences.lastUpdateCheckTime
     val showUpdateCountBadge by AppPreferences.showUpdateCountBadge
+    val showWhiteStoreUpdateCard by AppPreferences.showWhiteStoreUpdateCard
     val updateBadgeShape by AppPreferences.updateBadgeShape
     val updateBadgeColor by AppPreferences.updateBadgeColor
     val updateBadgeMatchTheme by AppPreferences.updateBadgeMatchTheme
+
+    val isSelfUpdateAvailable = selfUpdateState is SelfUpdateState.UpdateAvailable
+    val includeWhiteStoreInUpdates = !showWhiteStoreUpdateCard && (isSelfUpdateAvailable || selfUpdateState is SelfUpdateState.Downloading)
+    val effectiveUpdatesCount = availableUpdates.size + (if (includeWhiteStoreInUpdates) 1 else 0)
 
     // Count user-installed apps
     val installedAppsCount = remember(packageTrigger) {
@@ -238,17 +245,37 @@ fun ProfileScreen(
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             // Row of app icons overlapping by 1/3 or badge
-                            if (availableUpdates.isNotEmpty()) {
+                            if (effectiveUpdatesCount > 0) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val previewUpdates = availableUpdates.take(4)
+                                    val previewUpdates = if (includeWhiteStoreInUpdates) availableUpdates.take(3) else availableUpdates.take(4)
                                     val itemShape = RoundedCornerShape(9.dp)
                                     val borderColor = MaterialTheme.colorScheme.surfaceContainer
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy((-11).dp)
                                     ) {
+                                        if (includeWhiteStoreInUpdates) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .zIndex(0f)
+                                                    .size(34.dp)
+                                                    .clip(itemShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .border(2.dp, borderColor, itemShape)
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.ic_launcher),
+                                                    contentDescription = "WhiteStore",
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(itemShape),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            }
+                                        }
+
                                         previewUpdates.forEachIndexed { index, update ->
                                             Box(
                                                 modifier = Modifier
@@ -281,7 +308,7 @@ fun ProfileScreen(
                                         }
                                     }
 
-                                    if (availableUpdates.size > 4) {
+                                    if (effectiveUpdatesCount > 4) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(
                                             modifier = Modifier
@@ -291,7 +318,7 @@ fun ProfileScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                text = "+${availableUpdates.size - 4}",
+                                                text = "+${effectiveUpdatesCount - 4}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -325,7 +352,7 @@ fun ProfileScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    if (showUpdateCountBadge && availableUpdates.isNotEmpty()) {
+                                    if (showUpdateCountBadge && effectiveUpdatesCount > 0) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         val badgeShape = com.whitestore.ui.theme.M3Shapes.getBadgeShape(updateBadgeShape)
                                         val badgeBackground = if (updateBadgeMatchTheme) {
@@ -347,7 +374,7 @@ fun ProfileScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                text = "${availableUpdates.size}",
+                                                text = "$effectiveUpdatesCount",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = badgeTextColor
@@ -367,9 +394,15 @@ fun ProfileScreen(
                             }
 
                             // Action button inside the tile: "Обновить всё" or "Проверить"
-                            if (availableUpdates.isNotEmpty()) {
+                            if (effectiveUpdatesCount > 0) {
                                 Button(
-                                    onClick = { viewModel.updateAll() },
+                                    onClick = {
+                                        viewModel.updateAll()
+                                        if (includeWhiteStoreInUpdates && selfUpdateState is SelfUpdateState.UpdateAvailable) {
+                                            val state = selfUpdateState as SelfUpdateState.UpdateAvailable
+                                            viewModel.downloadSelfUpdate(state.downloadUrl)
+                                        }
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(38.dp),
@@ -437,14 +470,16 @@ fun ProfileScreen(
             }
 
             // WhiteStore app update card
-            item {
-                WhiteStoreUpdateCard(
-                    selfUpdateState = selfUpdateState,
-                    appVersionName = appVersionName,
-                    lastCheckTime = lastCheckTime,
-                    onDownload = { viewModel.downloadSelfUpdate(it) },
-                    onCheck = { viewModel.checkSelfUpdate() }
-                )
+            if (showWhiteStoreUpdateCard) {
+                item {
+                    WhiteStoreUpdateCard(
+                        selfUpdateState = selfUpdateState,
+                        appVersionName = appVersionName,
+                        lastCheckTime = lastCheckTime,
+                        onDownload = { viewModel.downloadSelfUpdate(it) },
+                        onCheck = { viewModel.checkSelfUpdate() }
+                    )
+                }
             }
 
             // Settings row
@@ -824,6 +859,7 @@ fun UpdatesScreen(
     val lastCheckTime by AppPreferences.lastUpdateCheckTime
     val showInitialVersion by AppPreferences.showInitialVersion
     val useIconUpdateButton by AppPreferences.useIconUpdateButton
+    val showWhiteStoreUpdateCard by AppPreferences.showWhiteStoreUpdateCard
     val selfUpdateState by viewModel.selfUpdateState.collectAsState()
     val context = LocalContext.current
     val appVersionName = remember {
@@ -834,13 +870,17 @@ fun UpdatesScreen(
         }
     }
 
+    val isSelfUpdateAvailable = selfUpdateState is SelfUpdateState.UpdateAvailable
+    val includeWhiteStoreInUpdates = !showWhiteStoreUpdateCard && (isSelfUpdateAvailable || selfUpdateState is SelfUpdateState.Downloading)
+    val totalUpdatesCount = availableUpdates.size + (if (includeWhiteStoreInUpdates) 1 else 0)
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(
-                            text = "Обновления (${availableUpdates.size})",
+                            text = "Обновления ($totalUpdatesCount)",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -854,7 +894,7 @@ fun UpdatesScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
@@ -883,9 +923,15 @@ fun UpdatesScreen(
                             contentDescription = "Исключения обновлений"
                         )
                     }
-                    if (availableUpdates.isNotEmpty()) {
+                    if (totalUpdatesCount > 0) {
                         IconButton(
-                            onClick = { viewModel.updateAll() }
+                            onClick = {
+                                viewModel.updateAll()
+                                if (includeWhiteStoreInUpdates && selfUpdateState is SelfUpdateState.UpdateAvailable) {
+                                    val state = selfUpdateState as SelfUpdateState.UpdateAvailable
+                                    viewModel.downloadSelfUpdate(state.downloadUrl)
+                                }
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Download,
@@ -901,8 +947,6 @@ fun UpdatesScreen(
             )
         }
     ) { innerPadding ->
-        val isSelfUpdateAvailable = selfUpdateState is SelfUpdateState.UpdateAvailable
-
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -910,7 +954,7 @@ fun UpdatesScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (isSelfUpdateAvailable) {
+            if (showWhiteStoreUpdateCard && isSelfUpdateAvailable) {
                 item {
                     WhiteStoreUpdateCard(
                         selfUpdateState = selfUpdateState,
@@ -922,12 +966,155 @@ fun UpdatesScreen(
                 }
             }
 
-            if (availableUpdates.isEmpty()) {
+            if (includeWhiteStoreInUpdates) {
+                val selfState = selfUpdateState
+                if (selfState is SelfUpdateState.UpdateAvailable) {
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp)),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(14.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_launcher),
+                                    contentDescription = "WhiteStore",
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "WhiteStore",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (showInitialVersion) {
+                                        Text(
+                                            text = "$appVersionName ➔ ${selfState.latestVersion}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.outline,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "v${selfState.latestVersion}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.outline,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (useIconUpdateButton) {
+                                    Button(
+                                        onClick = { viewModel.downloadSelfUpdate(selfState.downloadUrl) },
+                                        modifier = Modifier.size(40.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(0.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Download,
+                                            contentDescription = "Обновить",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { viewModel.downloadSelfUpdate(selfState.downloadUrl) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("Обновить", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (selfState is SelfUpdateState.Downloading) {
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp)),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(14.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_launcher),
+                                    contentDescription = "WhiteStore",
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "WhiteStore",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { selfState.progress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp)),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "${(selfState.progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (totalUpdatesCount == 0) {
                 item {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = if (isSelfUpdateAvailable) 32.dp else 120.dp),
+                            .padding(vertical = if (isSelfUpdateAvailable && showWhiteStoreUpdateCard) 32.dp else 120.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1338,7 +1525,7 @@ fun MyAppsScreen(
             TopAppBar(
                 title = { Text("Мои приложения (${displayList.size})") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },

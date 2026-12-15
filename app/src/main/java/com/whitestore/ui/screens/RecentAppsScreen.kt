@@ -129,7 +129,7 @@ fun RecentAppsScreen(
                 actions = {
                     var showSortMenu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { showSortMenu = true }) {
+                        IconButton(onClick = { showSortMenu = true }, modifier = Modifier) {
                             Icon(
                                 imageVector = if (sortOrder == RecentSortOrder.TIME) Icons.Default.Schedule else Icons.Default.Storage,
                                 contentDescription = "Сортировка"
@@ -162,10 +162,10 @@ fun RecentAppsScreen(
                         }
                     }
 
-                    IconButton(onClick = { viewModel.loadRecentApps(force = true) }) {
+                    IconButton(onClick = { viewModel.loadRecentApps(force = true) }, modifier = Modifier) {
                         Icon(Icons.Default.Refresh, contentDescription = "Обновить")
                     }
-                    IconButton(onClick = onNavigateToSettings) {
+                    IconButton(onClick = onNavigateToSettings, modifier = Modifier) {
                         Icon(Icons.Default.Settings, contentDescription = "Настройки")
                     }
                 },

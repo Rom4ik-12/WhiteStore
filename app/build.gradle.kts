@@ -13,8 +13,8 @@ android {
         applicationId = "com.whitestore"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.1.6"
+        versionCode = 20
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -94,6 +94,18 @@ dependencies {
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // On-device DEX inspection/patching & APK signing (Google Android Tools)
+    implementation("com.android.tools.smali:smali-dexlib2:3.0.9")
+    implementation("com.android.tools.build:apksig:8.7.3")
+
+    // Shizuku for silent install / uninstall
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

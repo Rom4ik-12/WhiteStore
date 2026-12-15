@@ -12,12 +12,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AssuredWorkload
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -156,8 +167,9 @@ fun MainCatalogScreen(
                 )
             }
 
-            // Category quick tags with connected morphing style
+            // Category quick tags with Google Material 3 pill filter chips (matching pixelGram style)
             if (showCategoryChips) {
+                val allCategories = remember { listOf("Все") + popularTags }
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,12 +177,29 @@ fun MainCatalogScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(popularTags) { tag ->
-                        val isSelected = uiState.selectedCategory == tag
+                    items(allCategories) { tag ->
+                        val isAll = tag == "Все"
+                        val isSelected = if (isAll) uiState.selectedCategory.isBlank() else uiState.selectedCategory == tag
+                        val icon = when (tag) {
+                            "Все" -> Icons.AutoMirrored.Filled.Chat
+                            "Банки" -> Icons.Default.AccountBalance
+                            "Мессенджеры" -> Icons.AutoMirrored.Filled.Chat
+                            "Госуслуги" -> Icons.Default.AssuredWorkload
+                            "Доставка" -> Icons.Default.LocalShipping
+                            "Музыка" -> Icons.Default.MusicNote
+                            "Маркетплейсы" -> Icons.Default.ShoppingCart
+                            "Игры" -> Icons.Default.SportsEsports
+                            "Карты" -> Icons.Default.Map
+                            else -> Icons.Default.Category
+                        }
+                        val count = if (isAll && uiState.apps.isNotEmpty()) uiState.apps.size else null
+
                         ExpressiveConnectedCategoryChip(
                             text = tag,
                             isSelected = isSelected,
-                            onClick = { viewModel.selectCategory(if (isSelected) "" else tag) }
+                            onClick = { viewModel.selectCategory(if (isAll || isSelected) "" else tag) },
+                            icon = icon,
+                            badgeCount = count
                         )
                     }
                 }
@@ -751,6 +780,7 @@ private fun GridAppCardItem(
     Card(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
+            
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow

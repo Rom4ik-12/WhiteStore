@@ -17,7 +17,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +90,7 @@ fun AppDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     var showShareSheet by remember { mutableStateOf(false) }
     var selectedImageIndex by remember { mutableStateOf<Int?>(null) }
+    var isWhatsNewExpanded by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -94,7 +98,10 @@ fun AppDetailScreen(
             TopAppBar(
                 title = { Text(detail?.appName ?: summary?.appName ?: "Приложение") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
@@ -115,7 +122,8 @@ fun AppDetailScreen(
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Поделиться приложением"))
                             }
-                        }
+                        },
+                        modifier = Modifier
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -564,6 +572,34 @@ fun AppDetailScreen(
                                 )
                             }
                         }
+                        is InstallState.Patching -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                                    shape = RoundedCornerShape(20.dp)
+                                ) {
+                                    LoadingIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    val pct = (installState.progress * 100).toInt().coerceIn(0, 100)
+                                    Text("${installState.stage} ($pct%)", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                }
+
+                                LinearWavyProgressIndicator(
+                                    progress = { installState.progress },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
+                            }
+                        }
                         is InstallState.ReadyToInstall -> {
                             val coroutineScope = rememberCoroutineScope()
                             Column(
@@ -719,60 +755,113 @@ fun AppDetailScreen(
                     }
                 }
 
-                // Screenshots Carousel
+                // Screenshots Carousel with Google Material 3 Expressive HorizontalMultiBrowseCarousel
                 if (app.fileUrls.isNotEmpty()) {
                     item {
                         Column {
-                            Text(
-                                text = "Скриншоты",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                itemsIndexed(app.fileUrls) { index, screenshot ->
-                                    AsyncImage(
-                                        model = screenshot.fileUrl,
-                                        contentDescription = "Скриншот",
-                                        modifier = Modifier
-                                            .height(280.dp)
-                                            .width(160.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                                            .clickable {
-                                                selectedImageIndex = index
-                                            },
-                                        contentScale = ContentScale.Crop
+                                Text(
+                                    text = "Скриншоты",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(
+                                    onClick = { selectedImageIndex = 0 },
+                                    modifier = Modifier
+                                ) {
+                                    Text(
+                                        text = "Показать всё",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            val carouselState = rememberCarouselState { app.fileUrls.size }
+                            HorizontalMultiBrowseCarousel(
+                                state = carouselState,
+                                preferredItemWidth = 160.dp,
+                                itemSpacing = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(280.dp),
+                                contentPadding = PaddingValues(horizontal = 0.dp)
+                            ) { index ->
+                                val screenshot = app.fileUrls[index]
+                                AsyncImage(
+                                    model = screenshot.fileUrl,
+                                    contentDescription = "Скриншот",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .maskClip(MaterialTheme.shapes.extraLarge)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable {
+                                            selectedImageIndex = index
+                                        },
+                                    contentScale = ContentScale.Crop
+                                )
                             }
                         }
                     }
                 }
 
-                // What's New Section
+                // What's New Section (initially collapsed, expandable)
                 if (!app.whatsNew.isNullOrBlank()) {
                     item {
                         Card(
                             shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            )
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize()
+                                .clickable { isWhatsNewExpanded = !isWhatsNewExpanded }
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "Что нового",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Что нового",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    IconButton(
+                                        onClick = { isWhatsNewExpanded = !isWhatsNewExpanded },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isWhatsNewExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (isWhatsNewExpanded) "Свернуть" else "Развернуть",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = app.whatsNew,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = if (isWhatsNewExpanded) Int.MAX_VALUE else 3,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (!isWhatsNewExpanded) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Ещё",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }

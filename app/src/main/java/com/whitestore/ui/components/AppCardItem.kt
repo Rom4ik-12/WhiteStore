@@ -40,6 +40,7 @@ fun AppCardItem(
             .fillMaxWidth()
             .height(84.dp)
             .clip(RoundedCornerShape(20.dp))
+            
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow

@@ -65,6 +65,7 @@ object AppPreferences {
     private const val KEY_LAST_UPDATE_CHECK_TIME = "last_update_check_time"
     private const val KEY_SHOW_INITIAL_VERSION = "show_initial_version"
     private const val KEY_USE_ICON_UPDATE_BUTTON = "use_icon_update_button"
+    private const val KEY_SHOW_WHITESTORE_UPDATE_CARD = "show_whitestore_update_card"
     private const val KEY_SHOW_UPDATE_COUNT_BADGE = "show_update_count_badge"
     private const val KEY_UPDATE_BADGE_SHAPE = "update_badge_shape"
     private const val KEY_UPDATE_BADGE_COLOR = "update_badge_color"
@@ -94,6 +95,12 @@ object AppPreferences {
     private const val KEY_HOME_SHOW_APP_RATING = "home_show_app_rating"
     private const val KEY_HOME_SHOW_APP_SIZE = "home_show_app_size"
 
+    // Patcher keys
+    private const val KEY_AUTO_PATCH_ON_INSTALL = "auto_patch_on_install"
+    private const val KEY_ENABLED_PATCH_SDKS = "enabled_patch_sdks"
+    private const val KEY_USE_SHIZUKU_INSTALLER = "use_shizuku_installer"
+    private const val KEY_PATCHER_WARNING_SHOWN = "patcher_warning_shown"
+
     val openAfterInstall = mutableStateOf(false)
     val deleteApkAfterInstall = mutableStateOf(false)
     val ignoredPackages = mutableStateOf<Set<String>>(emptySet())
@@ -102,6 +109,7 @@ object AppPreferences {
     val lastUpdateCheckTime = mutableStateOf(0L)
     val showInitialVersion = mutableStateOf(false)
     val useIconUpdateButton = mutableStateOf(true)
+    val showWhiteStoreUpdateCard = mutableStateOf(true)
     val showUpdateCountBadge = mutableStateOf(true)
     val updateBadgeShape = mutableStateOf(BadgeShape.COOKIE)
     val updateBadgeColor = mutableStateOf(BadgeColor.RED)
@@ -130,6 +138,17 @@ object AppPreferences {
     val homeShowAppRating = mutableStateOf(true)
     val homeShowAppSize = mutableStateOf(true)
 
+    // Patcher states
+    val autoPatchOnInstall = mutableStateOf(false)
+    val useShizukuInstaller = mutableStateOf(false)
+    val patcherWarningShown = mutableStateOf(false)
+    val enabledPatchSdks = mutableStateOf(
+        com.whitestore.data.patcher.TelemetrySdk.entries
+            .filter { it.enabledByDefault }
+            .map { it.id }
+            .toSet()
+    )
+
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         openAfterInstall.value = prefs.getBoolean(KEY_OPEN_AFTER_INSTALL, false)
@@ -145,6 +164,7 @@ object AppPreferences {
         lastUpdateCheckTime.value = prefs.getLong(KEY_LAST_UPDATE_CHECK_TIME, 0L)
         showInitialVersion.value = prefs.getBoolean(KEY_SHOW_INITIAL_VERSION, false)
         useIconUpdateButton.value = prefs.getBoolean(KEY_USE_ICON_UPDATE_BUTTON, true)
+        showWhiteStoreUpdateCard.value = prefs.getBoolean(KEY_SHOW_WHITESTORE_UPDATE_CARD, true)
         showUpdateCountBadge.value = prefs.getBoolean(KEY_SHOW_UPDATE_COUNT_BADGE, true)
         val savedBadgeShape = prefs.getString(KEY_UPDATE_BADGE_SHAPE, BadgeShape.COOKIE.name) ?: BadgeShape.COOKIE.name
         updateBadgeShape.value = try {
@@ -202,6 +222,51 @@ object AppPreferences {
         homeShowAppDeveloper.value = prefs.getBoolean(KEY_HOME_SHOW_APP_DEVELOPER, true)
         homeShowAppRating.value = prefs.getBoolean(KEY_HOME_SHOW_APP_RATING, true)
         homeShowAppSize.value = prefs.getBoolean(KEY_HOME_SHOW_APP_SIZE, true)
+
+        // Patcher
+        autoPatchOnInstall.value = prefs.getBoolean(KEY_AUTO_PATCH_ON_INSTALL, false)
+        useShizukuInstaller.value = prefs.getBoolean(KEY_USE_SHIZUKU_INSTALLER, false)
+        patcherWarningShown.value = prefs.getBoolean(KEY_PATCHER_WARNING_SHOWN, false)
+        val defaultSdks = com.whitestore.data.patcher.TelemetrySdk.entries
+            .filter { it.enabledByDefault }
+            .map { it.id }
+            .toSet()
+        enabledPatchSdks.value = prefs.getStringSet(KEY_ENABLED_PATCH_SDKS, defaultSdks)?.toSet() ?: defaultSdks
+    }
+
+    fun setAutoPatchOnInstall(context: Context, value: Boolean) {
+        autoPatchOnInstall.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_AUTO_PATCH_ON_INSTALL, value) }
+    }
+
+    fun setUseShizukuInstaller(context: Context, value: Boolean) {
+        useShizukuInstaller.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_USE_SHIZUKU_INSTALLER, value) }
+    }
+
+    fun setPatcherWarningShown(context: Context, value: Boolean) {
+        patcherWarningShown.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_PATCHER_WARNING_SHOWN, value) }
+    }
+
+    fun setEnabledPatchSdks(context: Context, sdks: Set<String>) {
+        enabledPatchSdks.value = sdks
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putStringSet(KEY_ENABLED_PATCH_SDKS, sdks) }
+    }
+
+    fun togglePatchSdk(context: Context, sdkId: String) {
+        val current = enabledPatchSdks.value.toMutableSet()
+        if (current.contains(sdkId)) current.remove(sdkId) else current.add(sdkId)
+        setEnabledPatchSdks(context, current)
+    }
+
+    fun getSelectedTelemetrySdks(): Set<com.whitestore.data.patcher.TelemetrySdk> {
+        val ids = enabledPatchSdks.value
+        return com.whitestore.data.patcher.TelemetrySdk.entries.filter { it.id in ids }.toSet()
     }
 
     fun setOpenAfterInstall(context: Context, value: Boolean) {
@@ -289,6 +354,12 @@ object AppPreferences {
         useIconUpdateButton.value = value
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putBoolean(KEY_USE_ICON_UPDATE_BUTTON, value) }
+    }
+
+    fun setShowWhiteStoreUpdateCard(context: Context, value: Boolean) {
+        showWhiteStoreUpdateCard.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_SHOW_WHITESTORE_UPDATE_CARD, value) }
     }
 
     fun setShowUpdateCountBadge(context: Context, value: Boolean) {

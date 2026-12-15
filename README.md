@@ -74,6 +74,45 @@
 
 ---
 
+## Патчер телеметрии и рекламы
+
+В WhiteStore встроен он-девайс патчер APK, который находит и вырезает SDK телеметрии и рекламы прямо на устройстве:
+
+- **Отдельная вкладка «Патчер»**: сканирование установленных приложений с кэшированием, фильтрами («Все», «С телеметрией», «Пропатченные», «Из RuStore») и бейджами найденных модулей в карточках.
+- **Поддерживаемые SDK (14 модулей)**: `RuStore Metrics`, `AppMetrica (Яндекс)`, `MyTracker (VK)`, `OK Tracer`, `Firebase Analytics`, `Firebase Crashlytics`, `MyTarget Ads`, `VK Trackers`, `AppsFlyer`, `Adjust`, `Sentry`, `Amplitude`, `HMS Analytics`, `Meta AppEvents`.
+- **Совместимость**: сохраняется работа `Google Sign-In`, `Firebase Auth`, `FCM`-уведомлений и внутренних классов конфигурации/валидации, а также встроен обход защиты `libvkcore.so` в VK.
+
+### Результаты тестирования (20 приложений из RuStore)
+
+Из 20 проверенных приложений в 18 найдена телеметрия (2 без телеметрии). Из 18 пропатченных приложений **15 (83%)** успешно установились и запустились без сбоев:
+
+| # | Приложение | Package | Обнаруженная телеметрия | Заглушено методов | Статус после патча | Стартовый трафик (ориг. ➔ патч) |
+|---|---|---|---|---:|---|---|
+| 1 | **Духи.рф** | `com.duhishop.duhirf` | AppMetrica, Firebase | 2932 | Работает | `90.8 KB ➔ 62.4 KB` (**-31%**) |
+| 2 | **Инфографика для маркетплейсов** | `com.infographics.marketplace` | AppMetrica, Tracer, RuStore | 2870 | Работает | `62.1 KB ➔ 15.3 KB` (**-75%**) |
+| 3 | **Маркетплейс ММК** | `com.mmk.marketplace` | AppMetrica | 2675 | Работает | `31.8 KB ➔ 10.5 KB` (**-67%**) |
+| 4 | **Prodly Маркетплейс** | `com.prodly` | Firebase, Crashlytics, AppMetrica | 162 | Работает | `88.0 KB ➔ 0 B` (**-100%**) |
+| 5 | **Чики-Пики: Маркетплейс** | `com.sfera.chikipiki` | AppMetrica | 226 | Работает | `34.3 KB ➔ 11.3 KB` (**-67%**) |
+| 6 | **Свой Банк** | `com.svoi.bank` | Firebase, Crashlytics, AppMetrica | 3264 | Работает | `120.1 KB ➔ 81.9 KB` (**-32%**) |
+| 7 | **Wikkeo** | `com.wikkeo.wikkeo` | Sentry, AppMetrica | 5698 | Работает | `502.3 KB ➔ 466.8 KB` (**-7%**) |
+| 8 | **Ренессанс Банк** | `cz.bsc.rc` | Firebase, Crashlytics, AppMetrica, RuStore | 2313 | Работает | `114.1 KB ➔ 70.8 KB` (**-38%**) |
+| 9 | **ПСБ** | `logo.com.mbanking` | Firebase, RuStore | 33 | Работает | `454.7 KB ➔ 0 B` (**-100%**) |
+| 10 | **AliExpress** | `ru.aliexpress.buyer` | Adjust, Firebase, Crashlytics, MyTracker, AppMetrica, Sentry, Tracer | 4534 | Работает | `171.8 KB ➔ 0 B` (**-100%**) |
+| 11 | **Банк Авангард** | `ru.avangard` | Crashlytics, Tracer, RuStore | 42 | Работает | `126.9 KB ➔ 126.1 KB` (**-1%**) |
+| 12 | **Банки.ру** | `ru.banki.banki` | AppsFlyer, Firebase, Crashlytics, AppMetrica, Sentry, Tracer, RuStore | 5952 | Работает | `481.6 KB ➔ 165.9 KB` (**-66%**) |
+| 13 | **М.Видео** | `ru.filit.mvideo.b2c` | AppsFlyer, AppMetrica, Firebase, Crashlytics | 3435 | Работает | `77.7 KB ➔ 0 B` (**-100%**) |
+| 14 | **Натали Маркетплейс** | `ru.natali37.app` | Firebase, Crashlytics | 109 | Работает | `440.0 KB ➔ 432.7 KB` (**-2%**) |
+| 15 | **Джум (Joom)** | `tech.jm` | AppsFlyer, Firebase, Crashlytics, AppMetrica | 3596 | Работает | `214.0 KB ➔ 160.4 KB` (**-25%**) |
+| 16 | **Mazzon** | `com.mazzon` | Firebase, AppMetrica, Sentry | 6168 | Краш (`IllegalStateException`) | — |
+| 17 | **ОТП Банк Онлайн** | `ru.otpbank.mobile` | Firebase, Crashlytics, AppMetrica, RuStore | 2775 | Краш (`RuntimeException`) | — |
+| 18 | **Райффайзен Банк** | `ru.raiffeisennews` | Amplitude, Sentry, Firebase, Crashlytics, MyTracker | 3016 | Краш (`SecurityException` — защита банка) | — |
+| 19 | **Whola** | `com.rus.whola` | — | 0 | Телеметрия не найдена | — |
+| 20 | **ПСБ Маркет** | `psb.market.app` | — | 0 | Телеметрия не найдена | — |
+
+> **Важно:** не рекомендуется патчить «Госуслуги» (и производные государственные сервисы), а также банковские приложения — они часто используют строгую проверку подписи и целостности.
+
+---
+
 ## Безопасность и сертификаты
 
 Для корректной работы с российскими сервисами без риска для операционной системы:

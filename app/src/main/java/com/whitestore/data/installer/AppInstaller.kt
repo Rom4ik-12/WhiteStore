@@ -41,6 +41,7 @@ sealed class InstallState {
     ) : InstallState()
     data class Paused(val progress: Float, val downloadedBytes: Long, val totalBytes: Long) : InstallState()
     object Extracting : InstallState() // Unpacking APK from ZIP
+    data class Patching(val stage: String, val progress: Float) : InstallState()
     object ReadyToInstall : InstallState()
     data class Error(val message: String) : InstallState()
 }
@@ -52,6 +53,7 @@ class AppInstaller(
     private val TAG = "AppInstaller"
 
     private val apkFileMap = java.util.concurrent.ConcurrentHashMap<String, File>()
+    private val pendingInstallAfterUninstall = java.util.concurrent.ConcurrentHashMap<String, File>()
     private val activeCalls = java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call>()
     private val cancelledPackages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val pausedPackages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -91,6 +93,16 @@ class AppInstaller(
 
                     if (intent.action == Intent.ACTION_PACKAGE_ADDED && AppPreferences.openAfterInstall.value) {
                         openApp(installedPkg)
+                    }
+
+                    if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                        !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                    ) {
+                        pendingInstallAfterUninstall.remove(installedPkg)?.let { pendingApk ->
+                            if (pendingApk.exists()) {
+                                promptInstall(pendingApk)
+                            }
+                        }
                     }
                 }
                 _packageUpdateTrigger.value = System.currentTimeMillis()
@@ -370,7 +382,7 @@ class AppInstaller(
                 return@withContext
             }
 
-            val targetApkFile = if (isZip) {
+            var targetApkFile = if (isZip) {
                 updateState(packageName, InstallState.Extracting)
                 val extracted = extractApkFromZip(downloadedFile, apkDir, packageName)
                 // Remove the zip archive immediately to free up device cache space
@@ -384,6 +396,33 @@ class AppInstaller(
                 extracted ?: downloadedFile
             } else {
                 downloadedFile
+            }
+
+            if (AppPreferences.autoPatchOnInstall.value) {
+                val scan = com.whitestore.data.patcher.DexTelemetryScanner.scanApk(targetApkFile)
+                val selectedSdks = AppPreferences.getSelectedTelemetrySdks()
+                val sdksToPatch = scan.detectedSdks.intersect(selectedSdks)
+                if (!scan.isPatchedByWhiteStore && sdksToPatch.isNotEmpty()) {
+                    val patchedFile = File(apkDir, "${packageName}_patched.apk")
+                    updateState(packageName, InstallState.Patching("Патчинг телеметрии...", 0.05f))
+                    val result = com.whitestore.data.patcher.ApkTelemetryPatcher.patchApk(
+                        context = context,
+                        inputApk = targetApkFile,
+                        outputApk = patchedFile,
+                        selectedSdks = sdksToPatch,
+                        onProgress = { p ->
+                            updateState(packageName, InstallState.Patching(p.stage, p.progress))
+                        }
+                    )
+                    if (result.success && result.outputApk != null) {
+                        if (targetApkFile.exists() && targetApkFile != result.outputApk) {
+                            targetApkFile.delete()
+                        }
+                        targetApkFile = result.outputApk
+                    } else {
+                        Log.w(TAG, "Auto-patch failed, falling back to original APK: ${result.errorMessage}")
+                    }
+                }
             }
 
             apkFileMap[packageName] = targetApkFile
@@ -491,7 +530,88 @@ class AppInstaller(
         }
     }
 
+    suspend fun patchLocalApkAndInstall(
+        packageName: String,
+        sourceApk: File,
+        selectedSdks: Set<com.whitestore.data.patcher.TelemetrySdk>,
+        isAlreadyPatchedByWhiteStore: Boolean = false,
+        onProgress: (com.whitestore.data.patcher.PatchProgress) -> Unit = {}
+    ): com.whitestore.data.patcher.PatchResult {
+        val apkDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "apks")
+        if (!apkDir.exists()) apkDir.mkdirs()
+        val outApk = File(apkDir, "${packageName}_patched.apk")
+
+        updateState(packageName, InstallState.Patching("Подготовка...", 0.02f))
+        val result = com.whitestore.data.patcher.ApkTelemetryPatcher.patchApk(
+            context = context,
+            inputApk = sourceApk,
+            outputApk = outApk,
+            selectedSdks = selectedSdks,
+            onProgress = { p ->
+                val scaled = p.progress * 0.88f
+                val scaledProgress = com.whitestore.data.patcher.PatchProgress(p.stage, scaled)
+                updateState(packageName, InstallState.Patching(scaledProgress.stage, scaledProgress.progress))
+                onProgress(scaledProgress)
+            }
+        )
+        if (result.success && result.outputApk != null) {
+            apkFileMap[packageName] = result.outputApk
+            val needUninstallFirst = isAppInstalled(packageName) && !isAlreadyPatchedByWhiteStore
+
+            if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
+                if (needUninstallFirst) {
+                    val pUninst = com.whitestore.data.patcher.PatchProgress("Удаление оригинала через Shizuku...", 0.90f)
+                    updateState(packageName, InstallState.Patching(pUninst.stage, pUninst.progress))
+                    onProgress(pUninst)
+                    val uninstRes = ShizukuInstaller.uninstallPackageSilently(packageName, keepData = false)
+                    if (!uninstRes.success) {
+                        updateState(packageName, InstallState.Idle)
+                        return result.copy(success = false, errorMessage = "Не удалось удалить оригинал через Shizuku: ${uninstRes.message}")
+                    }
+                }
+                val pInst = com.whitestore.data.patcher.PatchProgress("Тихая установка через Shizuku...", 0.95f)
+                updateState(packageName, InstallState.Patching(pInst.stage, pInst.progress))
+                onProgress(pInst)
+                val instRes = ShizukuInstaller.installApkSilently(result.outputApk)
+                updateState(packageName, InstallState.Idle)
+                if (!instRes.success) {
+                    return result.copy(success = false, errorMessage = "Ошибка установки через Shizuku: ${instRes.message}")
+                }
+                onProgress(com.whitestore.data.patcher.PatchProgress("Установлено через Shizuku!", 1.0f))
+                showToast("Установлено через Shizuku")
+            } else if (needUninstallFirst) {
+                onProgress(com.whitestore.data.patcher.PatchProgress("Удаление оригинала перед установкой...", 0.95f))
+                pendingInstallAfterUninstall[packageName] = result.outputApk
+                updateState(packageName, InstallState.ReadyToInstall)
+                uninstallApp(packageName)
+            } else {
+                onProgress(com.whitestore.data.patcher.PatchProgress("Готово к установке", 1.0f))
+                updateState(packageName, InstallState.ReadyToInstall)
+                promptInstall(result.outputApk)
+            }
+        } else {
+            updateState(packageName, InstallState.Idle)
+        }
+        return result
+    }
+
     fun promptInstall(apkFile: File) {
+        if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                val res = ShizukuInstaller.installApkSilently(apkFile)
+                if (res.success) {
+                    showToast("Установлено через Shizuku")
+                } else {
+                    Log.w(TAG, "Shizuku silent install failed (${res.message}), falling back to system installer")
+                    launchSystemInstaller(apkFile)
+                }
+            }
+            return
+        }
+        launchSystemInstaller(apkFile)
+    }
+
+    private fun launchSystemInstaller(apkFile: File) {
         try {
             if (!canRequestPackageInstalls()) {
                 showToast("Разрешите установку неизвестных приложений для WhiteStore")
@@ -531,6 +651,22 @@ class AppInstaller(
     }
 
     fun uninstallApp(packageName: String) {
+        if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                val res = ShizukuInstaller.uninstallPackageSilently(packageName, keepData = false)
+                if (res.success) {
+                    showToast("Удалено через Shizuku")
+                } else {
+                    Log.w(TAG, "Shizuku silent uninstall failed (${res.message}), falling back to system uninstaller")
+                    launchSystemUninstaller(packageName)
+                }
+            }
+            return
+        }
+        launchSystemUninstaller(packageName)
+    }
+
+    private fun launchSystemUninstaller(packageName: String) {
         try {
             Log.d(TAG, "Initiating uninstallation for $packageName")
             // Try ACTION_UNINSTALL_PACKAGE first (standard uninstaller prompt)

@@ -24,3 +24,14 @@
 -dontwarn okio.**
 -keep class okhttp3.** { *; }
 -keep interface okhttp3.** { *; }
+
+# smali-dexlib2 & apksig
+-dontwarn com.android.tools.smali.**
+-dontwarn com.android.apksig.**
+-dontwarn com.google.common.**
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
+-dontwarn com.google.errorprone.**
+-dontwarn com.google.j2objc.**
+-keep class com.android.tools.smali.** { *; }
+-keep class com.android.apksig.** { *; }

@@ -5,16 +5,31 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import com.whitestore.data.prefs.AppPreferences
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -98,7 +113,7 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
     val currentRoute = navBackStackEntry?.destination?.route
 
     // Show Bottom Navigation only on main tabs
-    val showBottomBar = currentRoute == "catalog" || currentRoute == "recent" || currentRoute == "profile"
+    val showBottomBar = currentRoute == "catalog" || currentRoute == "recent" || currentRoute == "patcher" || currentRoute == "profile"
 
     Scaffold(
         bottomBar = {
@@ -109,6 +124,7 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
             ) {
                 NavigationBar {
                     NavigationBarItem(
+                        modifier = Modifier,
                         icon = { Icon(Icons.Default.Apps, contentDescription = "Каталог") },
                         label = { Text("Каталог") },
                         selected = currentRoute == "catalog",
@@ -125,6 +141,7 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
                         }
                     )
                     NavigationBarItem(
+                        modifier = Modifier,
                         icon = { Icon(Icons.Default.History, contentDescription = "Недавнее") },
                         label = { Text("Недавнее") },
                         selected = currentRoute == "recent",
@@ -141,6 +158,24 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
                         }
                     )
                     NavigationBarItem(
+                        modifier = Modifier,
+                        icon = { Icon(Icons.Default.Shield, contentDescription = "Патчер") },
+                        label = { Text("Патчер") },
+                        selected = currentRoute == "patcher",
+                        onClick = {
+                            if (currentRoute != "patcher") {
+                                navController.navigate("patcher") {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        }
+                    )
+                    NavigationBarItem(
+                        modifier = Modifier,
                         icon = { Icon(Icons.Default.Person, contentDescription = "Моё") },
                         label = { Text("Моё") },
                         selected = currentRoute == "profile",
@@ -173,10 +208,78 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
                 else -> if (AppPreferences.openMyAppsOnStart.value) "profile" else "catalog"
             }
         }
+        fun getTabIndex(route: String?): Int = when (route) {
+            "catalog" -> 0
+            "recent" -> 1
+            "patcher" -> 2
+            "profile" -> 3
+            else -> -1
+        }
+
         NavHost(
             navController = navController,
             startDestination = startDest,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            enterTransition = {
+                val initialRoute = initialState.destination.route
+                val targetRoute = targetState.destination.route
+                val initialIndex = getTabIndex(initialRoute)
+                val targetIndex = getTabIndex(targetRoute)
+                if (initialIndex != -1 && targetIndex != -1) {
+                    // Material 3 Navigation Bar Tab Switching: Fade Through
+                    fadeIn(animationSpec = tween(220, delayMillis = 60)) +
+                    scaleIn(initialScale = 0.95f, animationSpec = tween(220, delayMillis = 60))
+                } else {
+                    // Material 3 Shared Axis (X) Drill-down transition
+                    slideInHorizontally(
+                        initialOffsetX = { (it * 0.28f).toInt() },
+                        animationSpec = tween(320, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(260))
+                }
+            },
+            exitTransition = {
+                val initialRoute = initialState.destination.route
+                val targetRoute = targetState.destination.route
+                val initialIndex = getTabIndex(initialRoute)
+                val targetIndex = getTabIndex(targetRoute)
+                if (initialIndex != -1 && targetIndex != -1) {
+                    fadeOut(animationSpec = tween(90))
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { -(it * 0.18f).toInt() },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            },
+            popEnterTransition = {
+                val initialRoute = initialState.destination.route
+                val targetRoute = targetState.destination.route
+                val initialIndex = getTabIndex(initialRoute)
+                val targetIndex = getTabIndex(targetRoute)
+                if (initialIndex != -1 && targetIndex != -1) {
+                    fadeIn(animationSpec = tween(220, delayMillis = 60)) +
+                    scaleIn(initialScale = 0.95f, animationSpec = tween(220, delayMillis = 60))
+                } else {
+                    slideInHorizontally(
+                        initialOffsetX = { -(it * 0.18f).toInt() },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(260))
+                }
+            },
+            popExitTransition = {
+                val initialRoute = initialState.destination.route
+                val targetRoute = targetState.destination.route
+                val initialIndex = getTabIndex(initialRoute)
+                val targetIndex = getTabIndex(targetRoute)
+                if (initialIndex != -1 && targetIndex != -1) {
+                    fadeOut(animationSpec = tween(90))
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { (it * 0.28f).toInt() },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            }
         ) {
             composable("catalog") {
                 MainCatalogScreen(
@@ -196,6 +299,18 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
                     },
                     onNavigateToSettings = {
                         navController.navigate("recent_settings")
+                    }
+                )
+            }
+            composable("patcher") {
+                PatcherScreen(
+                    viewModel = viewModel,
+                    installer = app.appInstaller,
+                    onNavigateToPatcherSettings = {
+                        navController.navigate("patcher_settings")
+                    },
+                    onNavigateToDetail = { pkg ->
+                        navController.navigate("detail/$pkg")
                     }
                 )
             }
@@ -229,7 +344,13 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
                     onNavigateToRecentSettings = { navController.navigate("recent_settings") },
                     onNavigateToStorageSettings = { navController.navigate("storage_settings") },
                     onNavigateToInstallSettings = { navController.navigate("install_settings") },
+                    onNavigateToPatcherSettings = { navController.navigate("patcher_settings") },
                     onNavigateToIgnoredApps = { navController.navigate("ignored_apps") },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("patcher_settings") {
+                PatcherSettingsScreen(
                     onBack = { navController.popBackStack() }
                 )
             }
