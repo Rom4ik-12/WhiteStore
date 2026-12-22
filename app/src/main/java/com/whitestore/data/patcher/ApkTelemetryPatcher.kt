@@ -13,12 +13,22 @@ import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction11x
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21c
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21s
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction22t
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.DexFile
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.MethodImplementation
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
 import com.android.tools.smali.dexlib2.rewriter.DexRewriter
@@ -53,6 +63,8 @@ data class PatchResult(
     val stubbedMethodsCount: Int = 0,
     val patchedDexCount: Int = 0,
     val patchedSdks: Set<TelemetrySdk> = emptySet(),
+    val vpnSpoofed: Boolean = false,
+    val vpnSpoofCallsCount: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -62,6 +74,8 @@ object ApkTelemetryPatcher {
     private const val KEYSTORE_PASS = "whitestore_patch"
     private const val KEY_ALIAS = "whitestore"
 
+    private const val VPN_SPOOF_CLASS = "Lwhitestore/patch/VpnSpoof;"
+
     private val SAFE_KEEP_METHOD_NAMES = setOf(
         "<init>",
         "<clinit>",
@@ -69,6 +83,10 @@ object ApkTelemetryPatcher {
         "hashCode",
         "toString",
         "compareTo",
+        "values",
+        "valueOf",
+        "name",
+        "ordinal",
         "getInstance",
         "create",
         "build",
@@ -82,11 +100,13 @@ object ApkTelemetryPatcher {
         inputApk: File,
         outputApk: File,
         selectedSdks: Set<TelemetrySdk>,
+        spoofVpn: Boolean = false,
         onProgress: (PatchProgress) -> Unit = {}
     ): PatchResult = patchApkWithKeystore(
         inputApk = inputApk,
         outputApk = outputApk,
         selectedSdks = selectedSdks,
+        spoofVpn = spoofVpn,
         keystoreProvider = { context.assets.open(KEYSTORE_ASSET) },
         onProgress = onProgress
     )
@@ -95,14 +115,15 @@ object ApkTelemetryPatcher {
         inputApk: File,
         outputApk: File,
         selectedSdks: Set<TelemetrySdk>,
+        spoofVpn: Boolean = false,
         keystoreProvider: () -> java.io.InputStream,
         onProgress: (PatchProgress) -> Unit = {}
     ): PatchResult = withContext(Dispatchers.IO) {
         if (!inputApk.exists() || !inputApk.canRead()) {
             return@withContext PatchResult(false, errorMessage = "Входной APK недоступен для чтения")
         }
-        if (selectedSdks.isEmpty()) {
-            return@withContext PatchResult(false, errorMessage = "Не выбрано ни одного модуля телеметрии")
+        if (selectedSdks.isEmpty() && !spoofVpn) {
+            return@withContext PatchResult(false, errorMessage = "Не выбрано ни одного патча")
         }
 
         val tempUnsigned = File(outputApk.parentFile, "${outputApk.nameWithoutExtension}_unsigned.apk")
@@ -111,8 +132,13 @@ object ApkTelemetryPatcher {
             if (outputApk.exists()) outputApk.delete()
 
             val targetPrefixes = selectedSdks.flatMap { it.dexPrefixes }
-            val scanPrefixes = targetPrefixes + listOf("Lcom/vk/core/native_loader/NativeLibLoader;")
+            val scanPrefixes = if (targetPrefixes.isNotEmpty()) {
+                targetPrefixes + listOf("Lcom/vk/core/native_loader/NativeLibLoader;")
+            } else {
+                emptyList()
+            }
             var totalStubbedMethods = 0
+            var totalVpnSpoofCalls = 0
             var patchedDexCount = 0
 
             onProgress(PatchProgress("Анализ структуры APK...", 0.04f))
@@ -121,10 +147,14 @@ object ApkTelemetryPatcher {
                 val allEntries = zip.entries().toList().filter { !isSignatureOrMarkerEntry(it.name) }
                 val dexEntries = allEntries.filter {
                     !it.isDirectory && it.name.startsWith("classes") && it.name.endsWith(".dex") && !it.name.contains("/")
+                }.sortedBy { entry ->
+                    if (entry.name == "classes.dex") 0
+                    else entry.name.removePrefix("classes").removeSuffix(".dex").toIntOrNull() ?: 999
                 }
+                val primaryDexName = dexEntries.firstOrNull()?.name
 
-                // Pre-load and identify which DEX files need patching so progress is smooth
-                val targetDexMap = LinkedHashMap<String, ByteArray>()
+                // Pre-scan to identify which DEX files need patching (do NOT retain raw byte arrays in RAM!)
+                val targetDexNames = LinkedHashSet<String>()
                 var totalTargetClasses = 0
                 val opcodes = Opcodes.forApi(34)
 
@@ -132,8 +162,12 @@ object ApkTelemetryPatcher {
                     val p = 0.05f + 0.08f * ((idx + 1).toFloat() / dexEntries.size.coerceAtLeast(1))
                     onProgress(PatchProgress("Проверка ${dexEntry.name}...", p))
                     val rawBytes = zip.getInputStream(dexEntry).use { it.readBytes() }
-                    if (dexContainsAnyPrefix(rawBytes, scanPrefixes)) {
-                        targetDexMap[dexEntry.name] = rawBytes
+                    val needsTelemetry = scanPrefixes.isNotEmpty() && dexContainsAnyPrefix(rawBytes, scanPrefixes)
+                    val needsVpnHelper = spoofVpn && dexEntry.name == primaryDexName
+                    val needsVpnScan = spoofVpn && dexMayReferenceVpnApis(rawBytes)
+                    val needsDgisGuard = rawBytes.size > 0 && dexContainsDgisInit(rawBytes)
+                    if (needsTelemetry || needsVpnHelper || needsVpnScan || needsDgisGuard) {
+                        targetDexNames.add(dexEntry.name)
                         val buf = java.nio.ByteBuffer.wrap(rawBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                         if (rawBytes.size >= 112) {
                             totalTargetClasses += buf.getInt(0x60).coerceAtLeast(0)
@@ -142,7 +176,7 @@ object ApkTelemetryPatcher {
                 }
 
                 val totalCopyBytes = allEntries
-                    .filter { it.name !in targetDexMap }
+                    .filter { it.name !in targetDexNames }
                     .sumOf { it.size.coerceAtLeast(1L) }
                     .coerceAtLeast(1L)
                 var copiedBytes = 0L
@@ -164,8 +198,8 @@ object ApkTelemetryPatcher {
                     for (entry in allEntries) {
                         val name = entry.name
 
-                        val rawDexBytes = targetDexMap[name]
-                        if (rawDexBytes != null) {
+                        if (name in targetDexNames) {
+                            val rawDexBytes = zip.getInputStream(entry).use { it.readBytes() }
                             emitSmoothProgress("Патчинг $name...", lastReportedProgress.coerceAtLeast(0.14f))
 
                             val dexBacked = DexBackedDexFile.fromInputStream(
@@ -173,7 +207,16 @@ object ApkTelemetryPatcher {
                                 BufferedInputStream(rawDexBytes.inputStream())
                             )
                             val stubbedCounter = java.util.concurrent.atomic.AtomicInteger(0)
-                            val rewritten = rewriteDex(dexBacked, targetPrefixes, stubbedCounter) {
+                            val vpnCounter = java.util.concurrent.atomic.AtomicInteger(0)
+                            val isPrimaryDex = (name == primaryDexName)
+
+                            var rewritten = rewriteDex(
+                                dexFile = dexBacked,
+                                targetPrefixes = targetPrefixes,
+                                spoofVpn = spoofVpn,
+                                stubbedCounter = stubbedCounter,
+                                vpnSpoofCounter = vpnCounter
+                            ) {
                                 processedTargetClasses++
                                 if (processedTargetClasses % 40 == 0 && totalTargetClasses > 0) {
                                     val frac = (processedTargetClasses.toFloat() / totalTargetClasses).coerceIn(0f, 1f)
@@ -183,11 +226,34 @@ object ApkTelemetryPatcher {
                                     )
                                 }
                             }
+
+                            val injectVpnClass = spoofVpn && isPrimaryDex &&
+                                rewritten.classes.none { it.type == VPN_SPOOF_CLASS }
+                            val baseDex = rewritten
+                            if (injectVpnClass) {
+                                val extraClass = buildVpnSpoofHelperClass()
+                                rewritten = object : DexFile {
+                                    override fun getClasses(): Set<ClassDef> =
+                                        object : AbstractSet<ClassDef>() {
+                                            private val origClasses = baseDex.classes
+                                            override val size: Int get() = origClasses.size + 1
+                                            override fun iterator(): Iterator<ClassDef> =
+                                                sequence {
+                                                    yieldAll(origClasses)
+                                                    yield(extraClass)
+                                                }.iterator()
+                                        }
+                                    override fun getOpcodes(): Opcodes = baseDex.opcodes
+                                }
+                            }
+
                             val memStore = MemoryDataStore()
                             DexPool.writeTo(memStore, rewritten)
                             val stubbedCount = stubbedCounter.get()
-                            val finalDexBytes = if (stubbedCount > 0) {
+                            val vpnCount = vpnCounter.get()
+                            val finalDexBytes = if (stubbedCount > 0 || vpnCount > 0 || injectVpnClass) {
                                 totalStubbedMethods += stubbedCount
+                                totalVpnSpoofCalls += vpnCount
                                 patchedDexCount++
                                 memStore.data
                             } else {
@@ -201,9 +267,10 @@ object ApkTelemetryPatcher {
                             zos.closeEntry()
                         } else if (entry.method == ZipEntry.STORED) {
                             // Preserve STORED entries (resources.arsc, native .so) with proper alignment
+                            // 16KB alignment for .so files supports Android 15/16 devices
                             val data = zip.getInputStream(entry).use { it.readBytes() }
                             val align = when {
-                                name.endsWith(".so", ignoreCase = true) -> 4096
+                                name.endsWith(".so", ignoreCase = true) -> 16384
                                 name == "resources.arsc" -> 4
                                 else -> 4
                             }
@@ -225,6 +292,8 @@ object ApkTelemetryPatcher {
                         append("patched_at=${System.currentTimeMillis()}\n")
                         append("sdks=${selectedSdks.joinToString(",") { it.id }}\n")
                         append("stubbed_methods=$totalStubbedMethods\n")
+                        append("spoof_vpn=$spoofVpn\n")
+                        append("vpn_spoof_calls=$totalVpnSpoofCalls\n")
                     }.toByteArray(StandardCharsets.UTF_8)
                     writeDeflatedEntry(zos, DexTelemetryScanner.PATCH_MARKER_ENTRY, markerContent)
                 }
@@ -239,7 +308,9 @@ object ApkTelemetryPatcher {
                 outputApk = outputApk,
                 stubbedMethodsCount = totalStubbedMethods,
                 patchedDexCount = patchedDexCount,
-                patchedSdks = selectedSdks
+                patchedSdks = selectedSdks,
+                vpnSpoofed = spoofVpn,
+                vpnSpoofCallsCount = totalVpnSpoofCalls
             )
         } catch (e: Exception) {
             Log.e(TAG, "Patching failed for ${inputApk.name}", e)
@@ -302,14 +373,60 @@ object ApkTelemetryPatcher {
         return false
     }
 
+    private fun dexMayReferenceVpnApis(dexBytes: ByteArray): Boolean {
+        val raw = String(dexBytes, StandardCharsets.ISO_8859_1)
+        return raw.contains("hasTransport") ||
+            (raw.contains("Landroid/net/NetworkInfo;") && raw.contains("getType")) ||
+            (raw.contains("Landroid/net/ConnectivityManager;") && raw.contains("getNetworkInfo"))
+    }
+
+    private fun dexContainsDgisInit(dexBytes: ByteArray): Boolean {
+        val raw = String(dexBytes, StandardCharsets.ISO_8859_1)
+        return raw.contains("Lru/dgis/sdk/DGis;") && raw.contains("Lru/dgis/sdk/NativeException;")
+    }
+
+    /**
+     * Wraps void methods outside Lru/dgis/sdk/ that call DGis.initialize* in a try/catch for
+     * ru.dgis.sdk.NativeException so re-signed apps (e.g. AliExpress) don't crash on startup
+     * when the 2GIS SDK rejects the new signing certificate ("File with key info is invalid").
+     */
+    private fun wrapDgisInitInTryCatch(method: Method): MethodImplementation? {
+        if (method.returnType != "V") return null
+        if (method.definingClass.startsWith("Lru/dgis/sdk/")) return null
+        val origImpl = method.implementation ?: return null
+        val hasDgisInitCall = origImpl.instructions.any { insn ->
+            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+            ref != null && ref.definingClass == "Lru/dgis/sdk/DGis;" && ref.name.startsWith("initialize")
+        }
+        if (!hasDgisInitCall) return null
+
+        val mutable = MutableMethodImplementation(origImpl)
+        val count = mutable.instructions.size
+        if (count == 0) return null
+
+        val startLabel = mutable.newLabelForIndex(0)
+        // Append a safe catch landing pad: return-void
+        mutable.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        val handlerLabel = mutable.newLabelForIndex(count)
+        mutable.addCatch(
+            "Lru/dgis/sdk/NativeException;",
+            startLabel,
+            handlerLabel,
+            handlerLabel
+        )
+        return mutable
+    }
+
     private fun rewriteDex(
         dexFile: DexFile,
         targetPrefixes: List<String>,
+        spoofVpn: Boolean,
         stubbedCounter: java.util.concurrent.atomic.AtomicInteger,
+        vpnSpoofCounter: java.util.concurrent.atomic.AtomicInteger,
         onClassVisited: () -> Unit = {}
     ): DexFile {
         val rewriter = DexRewriter(object : RewriterModule() {
-            override fun getClassDefRewriter(rewriters: Rewriters): Rewriter<com.android.tools.smali.dexlib2.iface.ClassDef> {
+            override fun getClassDefRewriter(rewriters: Rewriters): Rewriter<ClassDef> {
                 val defaultClassRewriter = super.getClassDefRewriter(rewriters)
                 return Rewriter { classDef ->
                     onClassVisited()
@@ -321,7 +438,8 @@ object ApkTelemetryPatcher {
                 val defaultMethodRewriter = super.getMethodRewriter(rewriters)
                 return Rewriter { method ->
                     val rewritten = defaultMethodRewriter.rewrite(method)
-                    if (rewritten.definingClass == "Lcom/vk/core/native_loader/NativeLibLoader;" &&
+                    if (targetPrefixes.isNotEmpty() &&
+                        rewritten.definingClass == "Lcom/vk/core/native_loader/NativeLibLoader;" &&
                         rewritten.returnType == "Z" &&
                         rewritten.implementation != null &&
                         rewritten.parameters.any { it.type == "Lcom/vk/core/native_loader/NativeLib;" }
@@ -341,7 +459,7 @@ object ApkTelemetryPatcher {
                             )
                         }
                     }
-                    if (shouldStubMethod(rewritten, targetPrefixes)) {
+                    if (targetPrefixes.isNotEmpty() && shouldStubMethod(rewritten, targetPrefixes)) {
                         val stubImpl = createStubImplementation(rewritten)
                         if (stubImpl != null) {
                             stubbedCounter.incrementAndGet()
@@ -357,11 +475,251 @@ object ApkTelemetryPatcher {
                             )
                         }
                     }
+                    if (rewritten.implementation != null && rewritten.returnType == "V" &&
+                        !rewritten.definingClass.startsWith("Lru/dgis/sdk/")
+                    ) {
+                        val guarded = wrapDgisInitInTryCatch(rewritten)
+                        if (guarded != null) {
+                            stubbedCounter.incrementAndGet()
+                            return@Rewriter ImmutableMethod(
+                                rewritten.definingClass,
+                                rewritten.name,
+                                rewritten.parameters,
+                                rewritten.returnType,
+                                rewritten.accessFlags,
+                                rewritten.annotations,
+                                rewritten.hiddenApiRestrictions,
+                                guarded
+                            )
+                        }
+                    }
+                    if (spoofVpn && rewritten.implementation != null && rewritten.definingClass != VPN_SPOOF_CLASS) {
+                        val vpnPatchedImpl = rewriteVpnChecks(rewritten.implementation!!, vpnSpoofCounter)
+                        if (vpnPatchedImpl != null) {
+                            return@Rewriter ImmutableMethod(
+                                rewritten.definingClass,
+                                rewritten.name,
+                                rewritten.parameters,
+                                rewritten.returnType,
+                                rewritten.accessFlags,
+                                rewritten.annotations,
+                                rewritten.hiddenApiRestrictions,
+                                vpnPatchedImpl
+                            )
+                        }
+                    }
                     rewritten
                 }
             }
         })
         return rewriter.dexFileRewriter.rewrite(dexFile)
+    }
+
+    /**
+     * Redirects common Android VPN detection calls to our injected VpnSpoof helper class:
+     * - NetworkCapabilities.hasTransport(I)Z  (hides TRANSPORT_VPN = 4)
+     * - NetworkInfo.getType()I                (maps TYPE_VPN = 17 -> TYPE_WIFI = 1)
+     * - ConnectivityManager.getNetworkInfo(I) (returns null for TYPE_VPN = 17)
+     */
+    private fun rewriteVpnChecks(
+        origImpl: MethodImplementation,
+        vpnSpoofCounter: java.util.concurrent.atomic.AtomicInteger
+    ): MethodImplementation? {
+        var foundAny = false
+        for (insn in origImpl.instructions) {
+            if (isTargetVpnInvoke(insn) != null) {
+                foundAny = true
+                break
+            }
+        }
+        if (!foundAny) return null
+
+        val mutable = MutableMethodImplementation(origImpl)
+        val instructions = mutable.instructions
+        for (i in instructions.indices) {
+            val insn = instructions[i]
+            val targetRef = isTargetVpnInvoke(insn) ?: continue
+            val isRange = insn.opcode == Opcode.INVOKE_VIRTUAL_RANGE
+            val newInsn = if (isRange && insn is Instruction3rc) {
+                BuilderInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE,
+                    insn.startRegister,
+                    insn.registerCount,
+                    targetRef
+                )
+            } else if (!isRange && insn is Instruction35c) {
+                BuilderInstruction35c(
+                    Opcode.INVOKE_STATIC,
+                    insn.registerCount,
+                    insn.registerC,
+                    insn.registerD,
+                    insn.registerE,
+                    insn.registerF,
+                    insn.registerG,
+                    targetRef
+                )
+            } else {
+                continue
+            }
+            mutable.replaceInstruction(i, newInsn)
+            vpnSpoofCounter.incrementAndGet()
+        }
+        return mutable
+    }
+
+    private fun isTargetVpnInvoke(insn: Instruction): ImmutableMethodReference? {
+        if (insn.opcode != Opcode.INVOKE_VIRTUAL && insn.opcode != Opcode.INVOKE_VIRTUAL_RANGE) return null
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return null
+        return when {
+            ref.definingClass == "Landroid/net/NetworkCapabilities;" &&
+                ref.name == "hasTransport" &&
+                ref.parameterTypes == listOf("I") &&
+                ref.returnType == "Z" ->
+                ImmutableMethodReference(
+                    VPN_SPOOF_CLASS,
+                    "hasTransport",
+                    listOf("Landroid/net/NetworkCapabilities;", "I"),
+                    "Z"
+                )
+            ref.definingClass == "Landroid/net/NetworkInfo;" &&
+                ref.name == "getType" &&
+                ref.parameterTypes.isEmpty() &&
+                ref.returnType == "I" ->
+                ImmutableMethodReference(
+                    VPN_SPOOF_CLASS,
+                    "getNetworkType",
+                    listOf("Landroid/net/NetworkInfo;"),
+                    "I"
+                )
+            ref.definingClass == "Landroid/net/ConnectivityManager;" &&
+                ref.name == "getNetworkInfo" &&
+                ref.parameterTypes == listOf("I") &&
+                ref.returnType == "Landroid/net/NetworkInfo;" ->
+                ImmutableMethodReference(
+                    VPN_SPOOF_CLASS,
+                    "getNetworkInfo",
+                    listOf("Landroid/net/ConnectivityManager;", "I"),
+                    "Landroid/net/NetworkInfo;"
+                )
+            else -> null
+        }
+    }
+
+    private fun buildVpnSpoofHelperClass(): ImmutableClassDef {
+        // 1. public static boolean hasTransport(NetworkCapabilities caps, int transport)
+        //    if (transport == 4 /* TRANSPORT_VPN */) return false;
+        //    return caps.hasTransport(transport);
+        val ht = MutableMethodImplementation(3)
+        // regs: v0=local, p0=v1 (caps), p1=v2 (transport)
+        ht.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 4)) // 0: v0 = 4 (TRANSPORT_VPN)
+        ht.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 0)) // 1: v0 = false
+        ht.addInstruction(BuilderInstruction11x(Opcode.RETURN, 0))    // 2: return false
+        val origHasTransportRef = ImmutableMethodReference(
+            "Landroid/net/NetworkCapabilities;",
+            "hasTransport",
+            listOf("I"),
+            "Z"
+        )
+        ht.addInstruction(
+            BuilderInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 1, 2, 0, 0, 0, origHasTransportRef)
+        )
+        ht.addInstruction(BuilderInstruction11x(Opcode.MOVE_RESULT, 0))
+        ht.addInstruction(BuilderInstruction11x(Opcode.RETURN, 0))
+        // Insert branch before index 1 pointing to index 3 (INVOKE_VIRTUAL)
+        val labelCall = ht.newLabelForIndex(3)
+        ht.addInstruction(1, BuilderInstruction22t(Opcode.IF_NE, 2, 0, labelCall))
+
+        val hasTransportMethod = ImmutableMethod(
+            VPN_SPOOF_CLASS,
+            "hasTransport",
+            listOf(
+                ImmutableMethodParameter("Landroid/net/NetworkCapabilities;", null, "caps"),
+                ImmutableMethodParameter("I", null, "transport")
+            ),
+            "Z",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            ht
+        )
+
+        // 2. public static int getNetworkType(NetworkInfo info)
+        //    int t = info.getType();
+        //    if (t == 17 /* TYPE_VPN */) return 1 /* TYPE_WIFI */;
+        //    return t;
+        val gt = MutableMethodImplementation(3)
+        // regs: v0=t, v1=17, p0=v2 (info)
+        val origGetTypeRef = ImmutableMethodReference(
+            "Landroid/net/NetworkInfo;",
+            "getType",
+            emptyList(),
+            "I"
+        )
+        gt.addInstruction(BuilderInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0, origGetTypeRef))
+        gt.addInstruction(BuilderInstruction11x(Opcode.MOVE_RESULT, 0))
+        gt.addInstruction(BuilderInstruction21s(Opcode.CONST_16, 1, 17)) // TYPE_VPN
+        gt.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 1))  // TYPE_WIFI
+        gt.addInstruction(BuilderInstruction11x(Opcode.RETURN, 0))       // idx 4: return
+        val gtReturnLabel = gt.newLabelForIndex(4)
+        gt.addInstruction(3, BuilderInstruction22t(Opcode.IF_NE, 0, 1, gtReturnLabel))
+
+        val getNetworkTypeMethod = ImmutableMethod(
+            VPN_SPOOF_CLASS,
+            "getNetworkType",
+            listOf(ImmutableMethodParameter("Landroid/net/NetworkInfo;", null, "info")),
+            "I",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            gt
+        )
+
+        // 3. public static NetworkInfo getNetworkInfo(ConnectivityManager cm, int type)
+        //    if (type == 17 /* TYPE_VPN */) return null;
+        //    return cm.getNetworkInfo(type);
+        val gni = MutableMethodImplementation(3)
+        // regs: v0=local, p0=v1 (cm), p1=v2 (type)
+        gni.addInstruction(BuilderInstruction21s(Opcode.CONST_16, 0, 17)) // 0: v0 = 17 (TYPE_VPN)
+        gni.addInstruction(BuilderInstruction11n(Opcode.CONST_4, 0, 0))   // 1: v0 = null
+        gni.addInstruction(BuilderInstruction11x(Opcode.RETURN_OBJECT, 0)) // 2: return null
+        val origGetNetworkInfoRef = ImmutableMethodReference(
+            "Landroid/net/ConnectivityManager;",
+            "getNetworkInfo",
+            listOf("I"),
+            "Landroid/net/NetworkInfo;"
+        )
+        gni.addInstruction(
+            BuilderInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 1, 2, 0, 0, 0, origGetNetworkInfoRef)
+        )
+        gni.addInstruction(BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0))
+        gni.addInstruction(BuilderInstruction11x(Opcode.RETURN_OBJECT, 0))
+        val gniCallLabel = gni.newLabelForIndex(3)
+        gni.addInstruction(1, BuilderInstruction22t(Opcode.IF_NE, 2, 0, gniCallLabel))
+
+        val getNetworkInfoMethod = ImmutableMethod(
+            VPN_SPOOF_CLASS,
+            "getNetworkInfo",
+            listOf(
+                ImmutableMethodParameter("Landroid/net/ConnectivityManager;", null, "cm"),
+                ImmutableMethodParameter("I", null, "type")
+            ),
+            "Landroid/net/NetworkInfo;",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            gni
+        )
+
+        return ImmutableClassDef(
+            VPN_SPOOF_CLASS,
+            AccessFlags.PUBLIC.value or AccessFlags.FINAL.value,
+            "Ljava/lang/Object;",
+            emptyList(),
+            null,
+            null,
+            emptyList(),
+            listOf(hasTransportMethod, getNetworkTypeMethod, getNetworkInfoMethod)
+        )
     }
 
     private fun shouldStubMethod(method: Method, targetPrefixes: List<String>): Boolean {

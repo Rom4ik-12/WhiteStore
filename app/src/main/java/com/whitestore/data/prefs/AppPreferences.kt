@@ -99,7 +99,10 @@ object AppPreferences {
     private const val KEY_AUTO_PATCH_ON_INSTALL = "auto_patch_on_install"
     private const val KEY_ENABLED_PATCH_SDKS = "enabled_patch_sdks"
     private const val KEY_USE_SHIZUKU_INSTALLER = "use_shizuku_installer"
+    private const val KEY_USE_ROOT_INSTALLER = "use_root_installer"
     private const val KEY_PATCHER_WARNING_SHOWN = "patcher_warning_shown"
+    private const val KEY_SHOW_PATCHER_TAB = "show_patcher_tab"
+    private const val KEY_SPOOF_VPN_BY_DEFAULT = "spoof_vpn_by_default"
 
     val openAfterInstall = mutableStateOf(false)
     val deleteApkAfterInstall = mutableStateOf(false)
@@ -141,7 +144,10 @@ object AppPreferences {
     // Patcher states
     val autoPatchOnInstall = mutableStateOf(false)
     val useShizukuInstaller = mutableStateOf(false)
+    val useRootInstaller = mutableStateOf(false)
     val patcherWarningShown = mutableStateOf(false)
+    val showPatcherTab = mutableStateOf(true)
+    val spoofVpnByDefault = mutableStateOf(false)
     val enabledPatchSdks = mutableStateOf(
         com.whitestore.data.patcher.TelemetrySdk.entries
             .filter { it.enabledByDefault }
@@ -226,7 +232,10 @@ object AppPreferences {
         // Patcher
         autoPatchOnInstall.value = prefs.getBoolean(KEY_AUTO_PATCH_ON_INSTALL, false)
         useShizukuInstaller.value = prefs.getBoolean(KEY_USE_SHIZUKU_INSTALLER, false)
+        useRootInstaller.value = prefs.getBoolean(KEY_USE_ROOT_INSTALLER, false)
         patcherWarningShown.value = prefs.getBoolean(KEY_PATCHER_WARNING_SHOWN, false)
+        showPatcherTab.value = prefs.getBoolean(KEY_SHOW_PATCHER_TAB, true)
+        spoofVpnByDefault.value = prefs.getBoolean(KEY_SPOOF_VPN_BY_DEFAULT, false)
         val defaultSdks = com.whitestore.data.patcher.TelemetrySdk.entries
             .filter { it.enabledByDefault }
             .map { it.id }
@@ -244,6 +253,24 @@ object AppPreferences {
         useShizukuInstaller.value = value
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putBoolean(KEY_USE_SHIZUKU_INSTALLER, value) }
+    }
+
+    fun setUseRootInstaller(context: Context, value: Boolean) {
+        useRootInstaller.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_USE_ROOT_INSTALLER, value) }
+    }
+
+    fun setShowPatcherTab(context: Context, value: Boolean) {
+        showPatcherTab.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_SHOW_PATCHER_TAB, value) }
+    }
+
+    fun setSpoofVpnByDefault(context: Context, value: Boolean) {
+        spoofVpnByDefault.value = value
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_SPOOF_VPN_BY_DEFAULT, value) }
     }
 
     fun setPatcherWarningShown(context: Context, value: Boolean) {

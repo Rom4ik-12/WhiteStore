@@ -111,6 +111,20 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    val showPatcherTab by AppPreferences.showPatcherTab
+
+    // If user hides the Patcher tab while currently viewing it, return to Catalog
+    LaunchedEffect(showPatcherTab, currentRoute) {
+        if (!showPatcherTab && currentRoute == "patcher") {
+            navController.navigate("catalog") {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     // Show Bottom Navigation only on main tabs
     val showBottomBar = currentRoute == "catalog" || currentRoute == "recent" || currentRoute == "patcher" || currentRoute == "profile"
@@ -157,23 +171,25 @@ fun WhiteStoreNavigation(app: WhiteStoreApp, mainActivity: MainActivity? = null)
                             }
                         }
                     )
-                    NavigationBarItem(
-                        modifier = Modifier,
-                        icon = { Icon(Icons.Default.Shield, contentDescription = "Патчер") },
-                        label = { Text("Патчер") },
-                        selected = currentRoute == "patcher",
-                        onClick = {
-                            if (currentRoute != "patcher") {
-                                navController.navigate("patcher") {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                    if (showPatcherTab) {
+                        NavigationBarItem(
+                            modifier = Modifier,
+                            icon = { Icon(Icons.Default.Shield, contentDescription = "Патчер") },
+                            label = { Text("Патчер") },
+                            selected = currentRoute == "patcher",
+                            onClick = {
+                                if (currentRoute != "patcher") {
+                                    navController.navigate("patcher") {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                     NavigationBarItem(
                         modifier = Modifier,
                         icon = { Icon(Icons.Default.Person, contentDescription = "Моё") },

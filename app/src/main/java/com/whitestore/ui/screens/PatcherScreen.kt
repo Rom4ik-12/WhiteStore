@@ -69,6 +69,7 @@ private data class ScannedAppItem(
     val versionName: String,
     val sourceApkPath: String,
     val isFromRuStore: Boolean,
+    val isSplitApk: Boolean,
     val iconBitmap: ImageBitmap?,
     val scanResult: ApkScanResult
 )
@@ -177,6 +178,7 @@ fun PatcherScreen(
                         versionName = versionName,
                         sourceApkPath = sourceDir,
                         isFromRuStore = isRuStore,
+                        isSplitApk = !appInfo.splitPublicSourceDirs.isNullOrEmpty() || !appInfo.splitSourceDirs.isNullOrEmpty(),
                         iconBitmap = iconBitmap,
                         scanResult = scan
                     )
@@ -726,6 +728,34 @@ private fun PatchAppBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            if (appItem.isSplitApk) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Внимание: это Split APK (App Bundle). На устройстве установлены дополнительные сплит-пакеты (библиотеки/ресурсы). Патчинг только base.apk может привести к вылету после запуска (как у AliExpress и других крупных приложений).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -748,6 +778,79 @@ private fun PatchAppBottomSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Standalone universal patch: Spoof VPN status (no checkbox — direct action button)
+            Text(
+                text = "Отдельные патчи",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Spoof VPN status",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Скрывает глобальный статус VPN (NetworkCapabilities, NetworkInfo, ConnectivityManager)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            AppHaptics.performClick(haptic)
+                            isPatching = true
+                            patchResult = null
+                            scope.launch {
+                                val res = installer.patchLocalApkAndInstall(
+                                    packageName = appItem.packageName,
+                                    sourceApk = File(appItem.sourceApkPath),
+                                    selectedSdks = emptySet(),
+                                    spoofVpn = true,
+                                    isAlreadyPatchedByWhiteStore = appItem.scanResult.isPatchedByWhiteStore,
+                                    onProgress = { patchProgress = it }
+                                )
+                                patchResult = res
+                                isPatching = false
+                                if (res.success) {
+                                    onPatched()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        res.errorMessage ?: "Ошибка патчинга",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        },
+                        enabled = !isPatching,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Патчить",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
 
@@ -856,7 +959,13 @@ private fun PatchAppBottomSheet(
                 ) {
                     Text(
                         text = if (res.success) {
-                            "Готово! Заглушено методов: ${res.stubbedMethodsCount} (DEX: ${res.patchedDexCount})."
+                            buildString {
+                                append("Готово! Заглушено методов: ${res.stubbedMethodsCount} (DEX: ${res.patchedDexCount})")
+                                if (res.vpnSpoofed) {
+                                    append(", Spoof VPN: ${res.vpnSpoofCallsCount} вызовов")
+                                }
+                                append(".")
+                            }
                         } else {
                             "Ошибка: ${res.errorMessage}"
                         },
@@ -873,6 +982,7 @@ private fun PatchAppBottomSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             val chosenSdks = detectedList.filter { selectedIds[it.id] == true }.toSet()
+            val readyPatchedApk = patchResult?.takeIf { it.success }?.outputApk?.takeIf { it.exists() && it.canRead() }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -885,10 +995,15 @@ private fun PatchAppBottomSheet(
                     Text("Закрыть")
                 }
 
-                if (detectedList.isNotEmpty()) {
+                if (detectedList.isNotEmpty() || readyPatchedApk != null) {
                     Button(
                         onClick = {
                             AppHaptics.performClick(haptic)
+                            if (readyPatchedApk != null) {
+                                // Install the already-patched APK directly without trying to re-read the uninstalled source APK
+                                installer.promptInstall(readyPatchedApk)
+                                return@Button
+                            }
                             isPatching = true
                             patchResult = null
                             scope.launch {
@@ -896,6 +1011,7 @@ private fun PatchAppBottomSheet(
                                     packageName = appItem.packageName,
                                     sourceApk = File(appItem.sourceApkPath),
                                     selectedSdks = chosenSdks,
+                                    spoofVpn = false,
                                     isAlreadyPatchedByWhiteStore = appItem.scanResult.isPatchedByWhiteStore,
                                     onProgress = { patchProgress = it }
                                 )
@@ -912,10 +1028,10 @@ private fun PatchAppBottomSheet(
                                 }
                             }
                         },
-                        enabled = !isPatching && chosenSdks.isNotEmpty(),
+                        enabled = !isPatching && (readyPatchedApk != null || chosenSdks.isNotEmpty()),
                         modifier = Modifier.weight(1.5f)
                     ) {
-                        Text(if (patchResult?.success == true) "Установить снова" else "Патчить и установить")
+                        Text(if (readyPatchedApk != null) "Установить патч" else "Патчить и установить")
                     }
                 }
             }

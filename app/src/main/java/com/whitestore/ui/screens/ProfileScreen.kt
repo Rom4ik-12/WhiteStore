@@ -100,6 +100,7 @@ fun ProfileScreen(
     val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsState()
     val hasCheckedUpdates by viewModel.hasCheckedUpdates.collectAsState()
     val selfUpdateState by viewModel.selfUpdateState.collectAsState()
+    val installStates by installer.installState.collectAsState()
     val lastCheckTime by AppPreferences.lastUpdateCheckTime
     val showUpdateCountBadge by AppPreferences.showUpdateCountBadge
     val showWhiteStoreUpdateCard by AppPreferences.showWhiteStoreUpdateCard
@@ -110,6 +111,38 @@ fun ProfileScreen(
     val isSelfUpdateAvailable = selfUpdateState is SelfUpdateState.UpdateAvailable
     val includeWhiteStoreInUpdates = !showWhiteStoreUpdateCard && (isSelfUpdateAvailable || selfUpdateState is SelfUpdateState.Downloading)
     val effectiveUpdatesCount = availableUpdates.size + (if (includeWhiteStoreInUpdates) 1 else 0)
+
+    // Compute active background update activity for immediate feedback on "Моё" screen
+    val activeUpdateStates = remember(availableUpdates, installStates) {
+        availableUpdates.mapNotNull { upd ->
+            val st = installStates[upd.packageName]
+            if (st is InstallState.Resolving || st is InstallState.Downloading ||
+                st is InstallState.Extracting || st is InstallState.Patching
+            ) st else null
+        }
+    }
+    val isSelfDownloading = includeWhiteStoreInUpdates && selfUpdateState is SelfUpdateState.Downloading
+    val isUpdatingAny = activeUpdateStates.isNotEmpty() || isSelfDownloading
+    val activeProgressList = buildList {
+        activeUpdateStates.forEach { st ->
+            when (st) {
+                is InstallState.Downloading -> add(st.progress.coerceIn(0f, 1f))
+                is InstallState.Patching -> add(st.progress.coerceIn(0f, 1f))
+                is InstallState.Extracting -> add(0.95f)
+                is InstallState.Resolving -> add(0.05f)
+                else -> {}
+            }
+        }
+        if (isSelfDownloading) {
+            add((selfUpdateState as SelfUpdateState.Downloading).progress.coerceIn(0f, 1f))
+        }
+    }
+    val averageUpdateProgress = if (activeProgressList.isNotEmpty()) {
+        activeProgressList.average().toFloat().coerceIn(0f, 1f)
+    } else 0f
+    val hasDeterminateProgress = activeUpdateStates.any {
+        (it is InstallState.Downloading && it.totalBytes > 0L) || it is InstallState.Patching
+    } || isSelfDownloading
 
     // Count user-installed apps
     val installedAppsCount = remember(packageTrigger) {
@@ -393,8 +426,56 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // Action button inside the tile: "Обновить всё" or "Проверить"
-                            if (effectiveUpdatesCount > 0) {
+                            // Action button inside the tile: active progress indicator, "Обновить всё", or "Проверить"
+                            if (isUpdatingAny) {
+                                val pct = (averageUpdateProgress * 100).toInt().coerceIn(0, 100)
+                                val activeCount = activeProgressList.size
+                                val labelText = when {
+                                    activeUpdateStates.any { it is InstallState.Patching } -> "Патчинг $pct%"
+                                    activeUpdateStates.any { it is InstallState.Extracting } -> "Распаковка..."
+                                    hasDeterminateProgress -> if (activeCount > 1) "Загрузка $pct% ($activeCount)" else "Загрузка $pct%"
+                                    else -> if (activeCount > 1) "Подготовка ($activeCount)..." else "Подготовка..."
+                                }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        LoadingIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = labelText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (hasDeterminateProgress) {
+                                        LinearProgressIndicator(
+                                            progress = { averageUpdateProgress },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                        )
+                                    }
+                                }
+                            } else if (effectiveUpdatesCount > 0) {
                                 Button(
                                     onClick = {
                                         viewModel.updateAll()

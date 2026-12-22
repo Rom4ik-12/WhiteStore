@@ -607,7 +607,12 @@ fun IgnoredAppsScreen(
         val result = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val packages = pm.getInstalledApplications(0)
-            packages.filter { (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != context.packageName }
+            packages.filter {
+                val isSystem = (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                val isUpdatedSystem = (it.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                (!isSystem || isUpdatedSystem || ignoredSet.contains(it.packageName)) &&
+                    it.packageName != context.packageName
+            }
                 .map { appInfo ->
                     val label = pm.getApplicationLabel(appInfo).toString()
                     InstalledAppInfo(
@@ -1870,7 +1875,7 @@ fun HomeScreenSettingsScreen(
                             showFeaturedCarousel = newVal
                             AppPreferences.setHomeShowFeaturedCarousel(context, newVal)
                         },
-                    shape = segmentedItemShape(0, 4),
+                    shape = segmentedItemShape(0, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -1915,7 +1920,7 @@ fun HomeScreenSettingsScreen(
                             showRecommendedSection = newVal
                             AppPreferences.setHomeShowRecommendedSection(context, newVal)
                         },
-                    shape = segmentedItemShape(1, 4),
+                    shape = segmentedItemShape(1, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -1960,7 +1965,7 @@ fun HomeScreenSettingsScreen(
                             showNewAppsSection = newVal
                             AppPreferences.setHomeShowNewAppsSection(context, newVal)
                         },
-                    shape = segmentedItemShape(2, 4),
+                    shape = segmentedItemShape(2, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -2057,7 +2062,7 @@ fun HomeScreenSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         ,
-                    shape = segmentedItemShape(0, 4),
+                    shape = segmentedItemShape(0, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -2092,7 +2097,7 @@ fun HomeScreenSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         ,
-                    shape = segmentedItemShape(1, 4),
+                    shape = segmentedItemShape(1, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -2138,7 +2143,7 @@ fun HomeScreenSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         ,
-                    shape = segmentedItemShape(2, 4),
+                    shape = segmentedItemShape(2, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -2822,9 +2827,14 @@ fun InstallSettingsScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var openAfterInstall by remember { mutableStateOf(AppPreferences.openAfterInstall.value) }
     var deleteApkAfterInstall by remember { mutableStateOf(AppPreferences.deleteApkAfterInstall.value) }
     var useShizuku by remember { mutableStateOf(AppPreferences.useShizukuInstaller.value) }
+    var useRoot by remember { mutableStateOf(AppPreferences.useRootInstaller.value) }
+    val rootManager = remember { com.whitestore.data.installer.RootInstaller.detectRootManager(context) }
+    val rootInstalled = remember { com.whitestore.data.installer.RootInstaller.isRootManagerInstalled(context) }
+    var rootGranted by remember { mutableStateOf(false) }
     var shizukuAvailable by remember { mutableStateOf(com.whitestore.data.installer.ShizukuInstaller.isShizukuAvailable()) }
     var shizukuGranted by remember { mutableStateOf(com.whitestore.data.installer.ShizukuInstaller.hasShizukuPermission()) }
     var currentInterval by remember { mutableStateOf(AppPreferences.autoCheckInterval.value) }
@@ -2832,6 +2842,12 @@ fun InstallSettingsScreen(
     val lastCheckTime by AppPreferences.lastUpdateCheckTime
     val ignoredPackages by AppPreferences.ignoredPackages
     val ignoredCount = ignoredPackages.size
+
+    LaunchedEffect(Unit) {
+        if (useRoot || rootInstalled) {
+            rootGranted = com.whitestore.data.installer.RootInstaller.hasRootAccess()
+        }
+    }
 
     val hasInstallPermission = remember(installer) {
         installer?.canRequestPackageInstalls() ?: true
@@ -2912,7 +2928,7 @@ fun InstallSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         ,
-                    shape = segmentedItemShape(0, 4),
+                    shape = segmentedItemShape(0, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -2958,7 +2974,7 @@ fun InstallSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         ,
-                    shape = segmentedItemShape(1, 4),
+                    shape = segmentedItemShape(1, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -3004,7 +3020,7 @@ fun InstallSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         ,
-                    shape = segmentedItemShape(2, 4),
+                    shape = segmentedItemShape(2, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -3064,7 +3080,7 @@ fun InstallSettingsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = segmentedItemShape(3, 4),
+                    shape = segmentedItemShape(3, 5),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -3137,6 +3153,90 @@ fun InstallSettingsScreen(
                                 } else {
                                     useShizuku = false
                                     AppPreferences.setUseShizukuInstaller(context, false)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 1.5 Тихая установка и удаление через Root (Magisk / KernelSU / KernelSU-Next)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = segmentedItemShape(4, 5),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                AppHaptics.performClick(haptic)
+                                if (!useRoot) {
+                                    scope.launch {
+                                        val ok = com.whitestore.data.installer.RootInstaller.hasRootAccess()
+                                        rootGranted = ok
+                                        if (ok) {
+                                            useRoot = true
+                                            AppPreferences.setUseRootInstaller(context, true)
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Root-доступ не предоставлен (${rootManager.displayName})",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                } else {
+                                    useRoot = false
+                                    AppPreferences.setUseRootInstaller(context, false)
+                                }
+                            }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Тихая установка и удаление (Root)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = when {
+                                    useRoot && rootGranted -> "Активно (${rootManager.displayName}): установка и удаление без диалогов"
+                                    useRoot && !rootGranted -> "Нет Root-доступа (${rootManager.displayName}). Нажмите для проверки"
+                                    rootInstalled -> "Обнаружен ${rootManager.displayName}: включите для тихой установки"
+                                    else -> "Magisk / KernelSU / KernelSU-Next"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = useRoot && rootGranted,
+                            onCheckedChange = { wantEnable ->
+                                AppHaptics.performClick(haptic)
+                                if (wantEnable) {
+                                    scope.launch {
+                                        val ok = com.whitestore.data.installer.RootInstaller.hasRootAccess()
+                                        rootGranted = ok
+                                        if (ok) {
+                                            useRoot = true
+                                            AppPreferences.setUseRootInstaller(context, true)
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Root-доступ не предоставлен (${rootManager.displayName})",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                } else {
+                                    useRoot = false
+                                    AppPreferences.setUseRootInstaller(context, false)
                                 }
                             }
                         )
@@ -3566,6 +3666,7 @@ fun PatcherSettingsScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    var showPatcherTab by remember { mutableStateOf(AppPreferences.showPatcherTab.value) }
     var autoPatch by remember { mutableStateOf(AppPreferences.autoPatchOnInstall.value) }
     val enabledSdks by AppPreferences.enabledPatchSdks
     val allSdks = com.whitestore.data.patcher.TelemetrySdk.entries
@@ -3604,7 +3705,52 @@ fun PatcherSettingsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = segmentedItemShape(0, 1),
+                    shape = segmentedItemShape(0, 2),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                AppHaptics.performClick(haptic)
+                                val newVal = !showPatcherTab
+                                showPatcherTab = newVal
+                                AppPreferences.setShowPatcherTab(context, newVal)
+                            }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Показывать вкладку «Патчер»",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Отображать раздел патчера в нижней панели навигации",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = showPatcherTab,
+                            onCheckedChange = {
+                                AppHaptics.performClick(haptic)
+                                showPatcherTab = it
+                                AppPreferences.setShowPatcherTab(context, it)
+                            }
+                        )
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = segmentedItemShape(1, 2),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )

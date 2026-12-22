@@ -402,14 +402,16 @@ class AppInstaller(
                 val scan = com.whitestore.data.patcher.DexTelemetryScanner.scanApk(targetApkFile)
                 val selectedSdks = AppPreferences.getSelectedTelemetrySdks()
                 val sdksToPatch = scan.detectedSdks.intersect(selectedSdks)
-                if (!scan.isPatchedByWhiteStore && sdksToPatch.isNotEmpty()) {
+                val wantSpoofVpn = AppPreferences.spoofVpnByDefault.value
+                if (!scan.isPatchedByWhiteStore && (sdksToPatch.isNotEmpty() || wantSpoofVpn)) {
                     val patchedFile = File(apkDir, "${packageName}_patched.apk")
-                    updateState(packageName, InstallState.Patching("Патчинг телеметрии...", 0.05f))
+                    updateState(packageName, InstallState.Patching("Патчинг APK...", 0.05f))
                     val result = com.whitestore.data.patcher.ApkTelemetryPatcher.patchApk(
                         context = context,
                         inputApk = targetApkFile,
                         outputApk = patchedFile,
                         selectedSdks = sdksToPatch,
+                        spoofVpn = wantSpoofVpn,
                         onProgress = { p ->
                             updateState(packageName, InstallState.Patching(p.stage, p.progress))
                         }
@@ -534,6 +536,7 @@ class AppInstaller(
         packageName: String,
         sourceApk: File,
         selectedSdks: Set<com.whitestore.data.patcher.TelemetrySdk>,
+        spoofVpn: Boolean = false,
         isAlreadyPatchedByWhiteStore: Boolean = false,
         onProgress: (com.whitestore.data.patcher.PatchProgress) -> Unit = {}
     ): com.whitestore.data.patcher.PatchResult {
@@ -541,12 +544,26 @@ class AppInstaller(
         if (!apkDir.exists()) apkDir.mkdirs()
         val outApk = File(apkDir, "${packageName}_patched.apk")
 
+        // If the original APK was already uninstalled and we have a freshly patched output APK, install it directly
+        if ((!sourceApk.exists() || !sourceApk.canRead()) && outApk.exists() && outApk.canRead()) {
+            apkFileMap[packageName] = outApk
+            updateState(packageName, InstallState.ReadyToInstall)
+            promptInstall(outApk)
+            return com.whitestore.data.patcher.PatchResult(
+                success = true,
+                outputApk = outApk,
+                patchedSdks = selectedSdks,
+                vpnSpoofed = spoofVpn
+            )
+        }
+
         updateState(packageName, InstallState.Patching("Подготовка...", 0.02f))
         val result = com.whitestore.data.patcher.ApkTelemetryPatcher.patchApk(
             context = context,
             inputApk = sourceApk,
             outputApk = outApk,
             selectedSdks = selectedSdks,
+            spoofVpn = spoofVpn,
             onProgress = { p ->
                 val scaled = p.progress * 0.88f
                 val scaledProgress = com.whitestore.data.patcher.PatchProgress(p.stage, scaled)
@@ -558,7 +575,28 @@ class AppInstaller(
             apkFileMap[packageName] = result.outputApk
             val needUninstallFirst = isAppInstalled(packageName) && !isAlreadyPatchedByWhiteStore
 
-            if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
+            if (AppPreferences.useRootInstaller.value && RootInstaller.hasRootAccess()) {
+                if (needUninstallFirst) {
+                    val pUninst = com.whitestore.data.patcher.PatchProgress("Удаление оригинала через Root...", 0.90f)
+                    updateState(packageName, InstallState.Patching(pUninst.stage, pUninst.progress))
+                    onProgress(pUninst)
+                    val uninstRes = RootInstaller.uninstallPackageSilently(packageName, keepData = false)
+                    if (!uninstRes.success) {
+                        updateState(packageName, InstallState.Idle)
+                        return result.copy(success = false, errorMessage = "Не удалось удалить оригинал через Root: ${uninstRes.message}")
+                    }
+                }
+                val pInst = com.whitestore.data.patcher.PatchProgress("Тихая установка через Root...", 0.95f)
+                updateState(packageName, InstallState.Patching(pInst.stage, pInst.progress))
+                onProgress(pInst)
+                val instRes = RootInstaller.installApkSilently(result.outputApk)
+                updateState(packageName, InstallState.Idle)
+                if (!instRes.success) {
+                    return result.copy(success = false, errorMessage = "Ошибка установки через Root: ${instRes.message}")
+                }
+                onProgress(com.whitestore.data.patcher.PatchProgress("Установлено через Root!", 1.0f))
+                showToast("Установлено через Root")
+            } else if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
                 if (needUninstallFirst) {
                     val pUninst = com.whitestore.data.patcher.PatchProgress("Удаление оригинала через Shizuku...", 0.90f)
                     updateState(packageName, InstallState.Patching(pUninst.stage, pUninst.progress))
@@ -596,6 +634,30 @@ class AppInstaller(
     }
 
     fun promptInstall(apkFile: File) {
+        if (AppPreferences.useRootInstaller.value) {
+            CoroutineScope(Dispatchers.IO).launch {
+                if (RootInstaller.hasRootAccess()) {
+                    val res = RootInstaller.installApkSilently(apkFile)
+                    if (res.success) {
+                        showToast("Установлено через Root")
+                        return@launch
+                    } else {
+                        Log.w(TAG, "Root silent install failed (${res.message}), falling back")
+                    }
+                }
+                if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
+                    val res = ShizukuInstaller.installApkSilently(apkFile)
+                    if (res.success) {
+                        showToast("Установлено через Shizuku")
+                        return@launch
+                    } else {
+                        Log.w(TAG, "Shizuku silent install failed (${res.message}), falling back to system installer")
+                    }
+                }
+                launchSystemInstaller(apkFile)
+            }
+            return
+        }
         if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
             CoroutineScope(Dispatchers.IO).launch {
                 val res = ShizukuInstaller.installApkSilently(apkFile)
@@ -651,6 +713,30 @@ class AppInstaller(
     }
 
     fun uninstallApp(packageName: String) {
+        if (AppPreferences.useRootInstaller.value) {
+            CoroutineScope(Dispatchers.IO).launch {
+                if (RootInstaller.hasRootAccess()) {
+                    val res = RootInstaller.uninstallPackageSilently(packageName, keepData = false)
+                    if (res.success) {
+                        showToast("Удалено через Root")
+                        return@launch
+                    } else {
+                        Log.w(TAG, "Root silent uninstall failed (${res.message}), falling back")
+                    }
+                }
+                if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
+                    val res = ShizukuInstaller.uninstallPackageSilently(packageName, keepData = false)
+                    if (res.success) {
+                        showToast("Удалено через Shizuku")
+                        return@launch
+                    } else {
+                        Log.w(TAG, "Shizuku silent uninstall failed (${res.message}), falling back to system uninstaller")
+                    }
+                }
+                launchSystemUninstaller(packageName)
+            }
+            return
+        }
         if (AppPreferences.useShizukuInstaller.value && ShizukuInstaller.hasShizukuPermission()) {
             CoroutineScope(Dispatchers.IO).launch {
                 val res = ShizukuInstaller.uninstallPackageSilently(packageName, keepData = false)
