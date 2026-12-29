@@ -1,92 +1,50 @@
-# WhiteStore
+<div align="center">
 
-[![GitHub Release](https://img.shields.io/github/v/release/Rom4ik-12/WhiteStore?style=flat-square&color=007AFF)](https://github.com/Rom4ik-12/WhiteStore/releases/latest)
-[![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Rom4ik-12/WhiteStore/total?style=flat-square&color=34C759)](https://github.com/Rom4ik-12/WhiteStore/releases)
-[![Telegram Channel](https://img.shields.io/badge/Telegram-Канал%20проекта-24A1DE?style=flat-square&logo=telegram&logoColor=white)](https://t.me/whitestorefoss)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
-[![Language](https://img.shields.io/badge/Language-Kotlin%202.0-7F52FF?style=flat-square)](https://kotlinlang.org/)
-[![UI Framework](https://img.shields.io/badge/UI-Jetpack%20Compose%20(M3%20Expressive)-4285F4?style=flat-square)](https://developer.android.com/jetpack/compose)
-[![Min SDK](https://img.shields.io/badge/Min%20SDK-26%20(Android%208.0)-grey?style=flat-square)](https://developer.android.com)
-[![Target SDK](https://img.shields.io/badge/Target%20SDK-35%20(Android%2015)-grey?style=flat-square)](https://developer.android.com)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
+  <img src="assets/readme/hero-light.svg" width="100%" alt="WhiteStore — клиент RuStore в Material 3 Expressive">
+</picture>
 
-Автономный, легковесный и открытый клиент каталога приложений RuStore для Android. Построен на современных технологиях Jetpack Compose и Material 3 Expressive без навязчивых сервисов, рекламы, трекеров и обязательной авторизации.
+<br/>
+<br/>
 
-**Официальный Telegram-канал проекта**: [t.me/whitestorefoss](https://t.me/whitestorefoss) — новости, анонсы релизов и обсуждение.
+<a href="https://github.com/Rom4ik-12/WhiteStore/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-download-dark.svg"><img src="assets/readme/btn-download-light.svg" height="44" alt="Скачать APK"></picture></a>&#8202;<a href="https://t.me/whitestorefoss"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-tg-dark.svg"><img src="assets/readme/btn-tg-light.svg" height="44" alt="Telegram"></picture></a>&#8202;<a href="https://github.com/Rom4ik-12/WhiteStore/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-issues-dark.svg"><img src="assets/readme/btn-issues-light.svg" height="44" alt="Issues"></picture></a>
 
----
+<br/>
+<br/>
 
-## Архитектура и стек технологий
+<p align="center">
+  <img src="assets/readme/screens/home.png" width="24%" alt="Каталог"/>&nbsp;<img src="assets/readme/screens/detail.png" width="24%" alt="Карточка приложения"/>&nbsp;<img src="assets/readme/screens/patcher.png" width="24%" alt="Патчер телеметрии"/>&nbsp;<img src="assets/readme/screens/updates.png" width="24%" alt="Обновления"/>
+</p>
 
-- **Язык разработки**: Kotlin 2.0.21
-- **UI Toolkit**: Jetpack Compose + Material 3 Expressive (Compose BOM 2025.04.01)
-- **Архитектурный паттерн**: MVVM (Model-View-ViewModel) + Single Activity + StateFlow
-- **Сетевой клиент**: OkHttp 4.12.0 c поддержкой изолированных SSL-сертификатов (Минцифры / HARICA)
-- **Сериализация**: kotlinx.serialization 1.7.3 (JSON)
-- **Асинхронность**: Kotlin Coroutines + Flow
-- **Кеширование и оптимизация**: 
-  - `AppIconLoader` с собственным LRU-кешем битмапов в памяти для мгновенной отрисовки сотен установленных пакетов без пауз сборщика мусора (GC)
-  - Coil 3.1.0 с OkHttp-движком для сетевой графики и скриншотов
-- **Фоновые задачи**: AlarmManager + BroadcastReceiver с проверкой типа сетевого подключения
+</div>
 
 ---
 
-## Используемые API-эндпоинты
+## Возможности
 
-Приложение взаимодействует с публичными API-шлюзами RuStore без необходимости ввода приватных ключей или учетных записей:
+<div align="center">
 
-| Метод | Эндпоинт | Назначение |
-|---|---|---|
-| `GET` | `https://backapi.rustore.ru/applicationData/v2/search` | Поиск приложений по названию и ключевым словам с пагинацией |
-| `POST` | `https://backapi.rustore.ru/applicationData/autocomplete` | Получение поисковых подсказок при вводе запроса |
-| `GET` | `https://backapi.rustore.ru/applicationData/overallInfo/{packageName}` | Детальная информация: метаданные, скриншоты, версия, рейтинг и число отзывов |
-| `GET` | `https://backapi.rustore.ru/applicationData/v2/download-link` | Получение прямой ссылки на загрузку универсального APK или ZIP-пакета |
-| `GET` | `https://api.github.com/repos/Rom4ik-12/WhiteStore/releases/latest` | Автопроверка и доставка обновлений клиента WhiteStore |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg">
+  <img src="assets/readme/features-light.svg" width="100%" alt="Возможности WhiteStore">
+</picture>
 
----
-
-## Функциональные возможности
-
-### Каталог и поиск
-- Поиск с автоматической задержкой ввода (debounce) и корректным URL-кодированием.
-- Быстрые подсказки с миниатюрами и иконками прямо под поисковой строкой.
-- Просмотр детальных сведений: скриншоты в полноэкранном режиме, описание, список изменений («Что нового»), рейтинг, распределение оценок и категория.
-
-### Установка и менеджмент обновлений
-- Автоматическая распаковка универсальных `.apk` из архивов `.zip` для крупных приложений.
-- Прямая передача пакетов системному установщику через защищенный `FileProvider`.
-- Выбор сетевого профиля для обновлений: «Любая сеть» или «Только Wi-Fi» для экономии мобильного трафика.
-- Ручная и настраиваемая автоматическая проверка обновлений в фоне (выкл, 6 ч, 12 ч, 24 ч) с опциональными пуш-уведомлениями.
-- Список исключений («Игнорируемые приложения») для блокировки обновлений выбранных пакетов.
-- Моментальная реакция на системные события установки: статус и счетчик обновлений сбрасываются сразу после завершения инсталляции.
-
-### Персонализация и дизайн (Material 3 Expressive)
-- Отдельное подменю «Дизайн»:
-  - Тема оформления: Системная, Светлая или Тёмная.
-  - Динамическая палитра Material You (Android 12+) из обоев рабочего стола.
-  - Ручной выбор из 6 акцентных цветов при отключенном Monet.
-  - Настройка формата кнопок в списке обновлений: полноразмерная кнопка либо компактная кнопка-иконка.
-  - Настройка формата версий: только целевая (`v2.0 • 45 МБ`) либо наглядный переход (`1.0 ➔ 2.0`).
-  - Переключатель отображения красного бейджа со счетчиком обновлений на главной плитке.
-
-### Оптимизация производительности
-- Раздельное чтение метаданных приложений и отложенное асинхронное декодирование иконок на базе LRU-кеша `AppIconLoader`.
-- Устойчивый 60/120 FPS-скролл списков установленных приложений на устройствах с более чем 100+ установленными программами.
-
----
+</div>
 
 ## Патчер телеметрии и рекламы
 
-В WhiteStore встроен он-девайс патчер APK, который находит и вырезает SDK телеметрии и рекламы прямо на устройстве:
+Встроенный патчер APK (на базе `smali-dexlib2` и `apksig`) находит и заглушает **14 трекинг- и рекламных SDK** прямо на устройстве, сохраняя `Google Sign-In`, `Firebase Auth`, `FCM`-уведомления и обходя защиту `libvkcore.so` в VK. В тесте на 20 приложениях из RuStore телеметрия нашлась в 18 — из них **15 (83%)** успешно запустились после патча, а стартовый трафик снизился на **1–100%**.
 
-- **Отдельная вкладка «Патчер»**: сканирование установленных приложений с кэшированием, фильтрами («Все», «С телеметрией», «Пропатченные», «Из RuStore») и бейджами найденных модулей в карточках.
-- **Поддерживаемые SDK (14 модулей)**: `RuStore Metrics`, `AppMetrica (Яндекс)`, `MyTracker (VK)`, `OK Tracer`, `Firebase Analytics`, `Firebase Crashlytics`, `MyTarget Ads`, `VK Trackers`, `AppsFlyer`, `Adjust`, `Sentry`, `Amplitude`, `HMS Analytics`, `Meta AppEvents`.
-- **Совместимость**: сохраняется работа `Google Sign-In`, `Firebase Auth`, `FCM`-уведомлений и внутренних классов конфигурации/валидации, а также встроен обход защиты `libvkcore.so` в VK.
+`RuStore Metrics` · `AppMetrica` · `MyTracker` · `OK Tracer` · `Firebase Analytics` · `Crashlytics` · `MyTarget` · `VK Trackers` · `AppsFlyer` · `Adjust` · `Sentry` · `Amplitude` · `HMS Analytics` · `Meta AppEvents`
 
-### Результаты тестирования (20 приложений из RuStore)
+> Не рекомендуется патчить «Госуслуги» (и производные государственные сервисы), а также банковские приложения — они часто используют строгую проверку подписи и целостности.
 
-Из 20 проверенных приложений в 18 найдена телеметрия (2 без телеметрии). Из 18 пропатченных приложений **15 (83%)** успешно установились и запустились без сбоев:
+<details>
+<summary><b>Результаты тестирования (20 приложений)</b></summary>
+<br/>
 
-| # | Приложение | Package | Обнаруженная телеметрия | Заглушено методов | Статус после патча | Стартовый трафик (ориг. ➔ патч) |
+| # | Приложение | Package | Обнаруженная телеметрия | Заглушено методов | Статус | Стартовый трафик (ориг. ➔ патч) |
 |---|---|---|---|---:|---|---|
 | 1 | **Духи.рф** | `com.duhishop.duhirf` | AppMetrica, Firebase | 2932 | Работает | `90.8 KB ➔ 62.4 KB` (**-31%**) |
 | 2 | **Инфографика для маркетплейсов** | `com.infographics.marketplace` | AppMetrica, Tracer, RuStore | 2870 | Работает | `62.1 KB ➔ 15.3 KB` (**-75%**) |
@@ -109,54 +67,43 @@
 | 19 | **Whola** | `com.rus.whola` | — | 0 | Телеметрия не найдена | — |
 | 20 | **ПСБ Маркет** | `psb.market.app` | — | 0 | Телеметрия не найдена | — |
 
-> **Важно:** не рекомендуется патчить «Госуслуги» (и производные государственные сервисы), а также банковские приложения — они часто используют строгую проверку подписи и целостности.
+</details>
 
----
+<details>
+<summary><b>Стек, API-эндпоинты и безопасность</b></summary>
+<br/>
 
-## Безопасность и сертификаты
+- **UI / Архитектура**: Kotlin 2.0.21 · Jetpack Compose (BOM `2025.04.01`) · Material 3 `1.5.0-alpha11` (Expressive) · `graphics-shapes` · MVVM + `StateFlow`
+- **Сеть и данные**: OkHttp `4.12.0` · `kotlinx.serialization` `1.7.3` · Coil `3.1.0` · LRU-кеш `AppIconLoader` · `AlarmManager`
+- **Патчер и установка**: `smali-dexlib2` `3.0.9` · `apksig` `8.7.3` · Shizuku `13.1.5` · `FileProvider`
 
-Для корректной работы с российскими сервисами без риска для операционной системы:
-- Сертификаты Национального удостоверяющего центра Минцифры РФ и HARICA встроены локально в ресурсы приложения.
-- Сертификаты активируются строго для сетевых запросов к доменам `*.rustore.ru` через кастомный `SSLSocketFactory` и `network_security_config.xml`.
-- Системное хранилище корневых сертификатов Android не модифицируется, посторонний сетевой трафик устройства не перехватывается.
+| Метод | Эндпоинт | Назначение |
+|---|---|---|
+| `GET` | `https://backapi.rustore.ru/applicationData/v2/search` | Поиск приложений с пагинацией |
+| `POST` | `https://backapi.rustore.ru/applicationData/autocomplete` | Поисковые подсказки |
+| `GET` | `https://backapi.rustore.ru/applicationData/overallInfo/{packageName}` | Метаданные, скриншоты, версия, рейтинг |
+| `GET` | `https://backapi.rustore.ru/applicationData/v2/download-link` | Прямая ссылка на APK или ZIP |
+| `GET` | `https://api.github.com/repos/Rom4ik-12/WhiteStore/releases/latest` | Автопроверка обновлений WhiteStore |
 
----
+- **Сертификаты**: НУЦ Минцифры РФ и HARICA встроены локально и применяются строго к `*.rustore.ru` через кастомный `SSLSocketFactory` и `network_security_config.xml`. Системное хранилище Android не изменяется.
 
-## Сборка из исходников
+</details>
 
-### Требования
-- JDK 17 (OpenJDK 17 или выше)
-- Android SDK (API 35, Build-tools 35.0.0+)
+## Сборка
 
-### Инструкция по сборке
+Требования: **JDK 17+**, **Android SDK (API 35, Build-tools 35.0.0+)**.
 
 ```bash
-# Клонирование репозитория
 git clone https://github.com/Rom4ik-12/WhiteStore.git
 cd WhiteStore
 
-# Сборка Debug APK
-./gradlew assembleDebug
-
-# Сборка оптимизированного Release APK
-./gradlew assembleRelease
+./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease  # app/build/outputs/apk/release/app-release.apk
 ```
 
-Собранные APK-пакеты формируются в директории:
-- `app/build/outputs/apk/debug/app-debug.apk`
-- `app/build/outputs/apk/release/app-release.apk`
+<br/>
 
----
-
-## Лицензия и отказ от ответственности
-
-Проект распространяется под открытой лицензией [MIT](LICENSE).
-
-Проект разработан исключительно в образовательных и ознакомительных целях как альтернативный интерфейс взаимодействия с открытым каталогом. WhiteStore не является официальным продуктом VK или RuStore и не использует товарные знаки третьих лиц в коммерческих целях.
-
----
-
-## Сообщество
-
-- **Telegram-канал**: [https://t.me/whitestorefoss](https://t.me/whitestorefoss)
-- **Баг-трекер и предложения**: [GitHub Issues](https://github.com/Rom4ik-12/WhiteStore/issues)
+<div align="center">
+  <sub>Лицензия <a href="LICENSE">MIT</a> · только для образовательных и ознакомительных целей · не является официальным продуктом VK или RuStore</sub><br/>
+  <sub><a href="https://t.me/whitestorefoss">Telegram-канал</a> · <a href="https://github.com/Rom4ik-12/WhiteStore/issues">Баг-трекер</a> · <a href="https://github.com/Rom4ik-12/WhiteStore/releases/latest">Релизы</a></sub>
+</div>
